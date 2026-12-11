@@ -1,0 +1,3185 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PulseLog · 燃动运动日志</title>
+
+  <!-- PWA & 移动端主屏幕体验 -->
+  <meta name="application-name" content="PulseLog" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PulseLog" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0B0D10" />
+  <meta name="description" content="深色运动科技风个人运动打卡、热力图与体感恢复复盘日志" />
+
+  <!-- 内联 SVG 图标（离线/单文件直接生效） -->
+  <link id="favicon-link" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B0D10'/%3E%3Cpath d='M12 36h10l6-16 8 24 6-14h10' fill='none' stroke='%23FF5E1A' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='52' cy='30' r='3.5' fill='%234ADE80'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#0B0D10',
+            surface: '#14181F',
+            elevated: '#1C222D',
+            stroke: '#252D3A',
+            blaze: '#FF5E1A',
+            ember: '#FF7A00',
+            recover: '#4ADE80'
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', 'Inter', 'sans-serif'],
+            mono: ['"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js & Lucide Icons CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    :root {
+      --bg-canvas: #0B0D10;
+      --bg-surface: #14181F;
+      --bg-elevated: #1C222D;
+      --border-subtle: #252D3A;
+      --accent-primary: #FF5E1A;
+      --accent-bright: #FF7A00;
+      --accent-glow: rgba(255, 94, 26, 0.30);
+      --recovery-good: #4ADE80;
+      --recovery-mid: #F59E0B;
+      --recovery-low: #EF4444;
+      --heat-0: #1B2028;
+      --heat-1: #6B2D14;
+      --heat-2: #C2410C;
+      --heat-3: #FF5E1A;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      background-color: var(--bg-canvas);
+      color: #F3F4F6;
+      overscroll-behavior-y: none;
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+    }
+
+    /* 隐藏横向滚动条但保留顺滑滑动 */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* 运动科技卡片质感 */
+    .tech-card {
+      background: linear-gradient(180deg, rgba(24, 29, 38, 0.96) 0%, rgba(18, 22, 29, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.065);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .accent-glow {
+      box-shadow: 0 6px 24px var(--accent-glow);
+    }
+
+    /* 热力图网格：7行（周一~周日），按列自动填充 */
+    .heatmap-grid {
+      display: grid;
+      grid-template-rows: repeat(7, 13px);
+      grid-auto-flow: column;
+      grid-auto-columns: 13px;
+      gap: 3px;
+    }
+
+    .heatmap-cell {
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .heatmap-cell[data-date]:active {
+      transform: scale(1.25);
+    }
+
+    .heat-lv-0 { background-color: var(--heat-0); }
+    .heat-lv-1 { background-color: var(--heat-1); }
+    .heat-lv-2 { background-color: var(--heat-2); }
+    .heat-lv-3 {
+      background-color: var(--heat-3);
+      box-shadow: 0 0 6px rgba(255, 94, 26, 0.55);
+    }
+
+    /* 触控友好自定义滑块（大热区） */
+    input[type="range"].touch-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 28px;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].touch-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #252D3A;
+    }
+    input[type="range"].touch-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--slider-color, #FF5E1A);
+      border: 3px solid #0B0D10;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15), 0 4px 10px rgba(0, 0, 0, 0.45);
+      margin-top: -9px;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].touch-slider:active::-webkit-slider-thumb {
+      transform: scale(1.15);
+    }
+
+    /* 底部抽屉与弹窗动效 */
+    .sheet-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sheet-panel {
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet-backdrop.open .sheet-panel {
+      transform: translateY(0);
+    }
+
+    .modal-panel {
+      transform: scale(0.94);
+      opacity: 0;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .sheet-backdrop.open .modal-panel {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    /* 防止 iOS 表单输入框自动放大 */
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+
+    /* 底部导航安全区 */
+    .bottom-nav-safe {
+      padding-bottom: calc(0.5rem + var(--safe-bottom));
+    }
+
+    /* 复盘海报卡片装饰 */
+    .poster-surface {
+      background:
+        radial-gradient(120% 80% at 100% 0%, rgba(255, 94, 26, 0.24) 0%, rgba(255, 94, 26, 0) 58%),
+        radial-gradient(90% 70% at 0% 100%, rgba(74, 222, 128, 0.14) 0%, rgba(74, 222, 128, 0) 55%),
+        linear-gradient(160deg, #171C24 0%, #0E1117 100%);
+      border: 1px solid rgba(255, 94, 26, 0.28);
+    }
+
+    /* 今日待续呼吸动画 */
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.82); }
+    }
+    .pulse-dot {
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+
+    /* 强制隐藏 */
+    .hidden-view { display: none !important; }
+  </style>
+</head>
+<body class="bg-obsidian text-gray-100 font-sans antialiased selection:bg-blaze/30 selection:text-white">
+
+  <!-- 移动端主容器（桌面端居中呈现手机精致比例） -->
+  <div id="app" class="max-w-md mx-auto min-h-[100dvh] relative flex flex-col">
+
+    <!-- 顶部精简状态栏 -->
+    <header class="sticky top-0 z-30 bg-obsidian/85 backdrop-blur-xl border-b border-white/[0.05] px-4 pb-3" style="padding-top: calc(0.85rem + var(--safe-top));">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-blaze to-ember flex items-center justify-center shadow-lg shadow-blaze/25">
+            <i data-lucide="activity" class="w-4 h-4 text-white stroke-[2.5]"></i>
+          </div>
+          <div>
+            <h1 class="text-[15px] font-bold tracking-tight leading-none text-white flex items-center gap-1.5">
+              PulseLog
+              <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-blaze/15 text-blaze uppercase tracking-wider">PRO</span>
+            </h1>
+            <p id="header-subtitle" class="text-[11px] text-gray-400 mt-0.5 leading-none">燃动个人运动日志</p>
+          </div>
+        </div>
+        <button id="header-quick-today-btn" type="button" class="min-h-[36px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.1] active:scale-95 transition flex items-center gap-1.5 text-xs font-medium text-gray-200 border border-white/[0.06]">
+          <i data-lucide="zap" class="w-3.5 h-3.5 text-blaze"></i>
+          <span id="header-today-badge">今日未打卡</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主内容区（预留底部导航和 FAB 空间） -->
+    <main class="flex-1 px-4 pt-4 pb-32 space-y-4">
+
+      <!-- ========================================================= -->
+      <!-- TAB 1: 打卡概览 (Overview)                                -->
+      <!-- ========================================================= -->
+      <section id="view-overview" class="space-y-4">
+
+        <!-- 首次空状态引导条（有数据时自动隐藏） -->
+        <div id="empty-onboarding-banner" class="hidden-view rounded-2xl p-4 border border-blaze/30 bg-gradient-to-br from-blaze/15 via-surface to-surface relative overflow-hidden">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blaze/20 border border-blaze/30 flex items-center justify-center shrink-0">
+              <i data-lucide="sparkles" class="w-5 h-5 text-blaze"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <h2 class="text-sm font-bold text-white">欢迎来到 PulseLog</h2>
+              <p class="text-xs text-gray-300 mt-1 leading-relaxed">
+                当前还没有运动记录。你可以一键填充近 90 天演示数据，抢先体验年度热力图和复盘双轴图表，或直接记下今天的第一笔！
+              </p>
+              <div class="flex items-center gap-2 mt-3">
+                <button id="onboarding-demo-btn" type="button" class="flex-1 min-h-[40px] px-3 rounded-xl bg-blaze hover:bg-ember active:scale-[0.98] transition text-xs font-semibold text-white flex items-center justify-center gap-1.5 shadow-md shadow-blaze/25">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  填充 90 天演示数据
+                </button>
+                <button id="onboarding-add-btn" type="button" class="min-h-[40px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.12] active:scale-[0.98] transition text-xs font-semibold text-gray-100 border border-white/[0.08]">
+                  直接记录
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 连续打卡与本周进度看板 -->
+        <div class="grid grid-cols-2 gap-3">
+          <!-- 当前连续天数 -->
+          <div class="tech-card rounded-2xl p-3.5 relative overflow-hidden">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-gray-400">当前连续打卡</span>
+              <i data-lucide="flame" class="w-4 h-4 text-blaze"></i>
+            </div>
+            <div class="mt-2 flex items-baseline gap-1">
+              <span id="kpi-current-streak" class="text-3xl font-extrabold font-mono tracking-tight text-white">0</span>
+              <span class="text-xs text-gray-400">天</span>
+            </div>
+            <div id="kpi-streak-status" class="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-400">
+              <span>今天开启连胜</span>
+            </div>
+          </div>
+
+          <!-- 历史最长连续 -->
+          <div class="tech-card rounded-2xl p-3.5 relative overflow-hidden">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-gray-400">历史最长连续</span>
+              <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i>
+            </div>
+            <div class="mt-2 flex items-baseline gap-1">
+              <span id="kpi-longest-streak" class="text-3xl font-extrabold font-mono tracking-tight text-white">0</span>
+              <span class="text-xs text-gray-400">天</span>
+            </div>
+            <div id="kpi-total-sessions-mini" class="mt-1.5 text-[11px] text-gray-400">
+              累计打卡 0 次
+            </div>
+          </div>
+
+          <!-- 本周运动进度（横跨 2 列） -->
+          <div class="col-span-2 tech-card rounded-2xl p-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold text-gray-200">本周运动进度</span>
+                <span id="kpi-week-badge" class="hidden-view text-[10px] font-semibold px-2 py-0.5 rounded-full bg-recover/15 text-recover border border-recover/30">已达标</span>
+              </div>
+              <div class="text-xs font-mono">
+                <span id="kpi-week-days" class="text-base font-bold text-white">0</span>
+                <span class="text-gray-500"> / </span>
+                <span id="kpi-week-target" class="text-gray-400">4</span>
+                <span class="text-gray-400 ml-0.5">天</span>
+              </div>
+            </div>
+
+            <!-- 进度条 -->
+            <div class="mt-2.5 h-2.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+              <div id="kpi-week-bar" class="h-full rounded-full bg-gradient-to-r from-blaze to-ember transition-all duration-500" style="width: 0%;"></div>
+            </div>
+
+            <!-- 本周每日小指示点 + 累计时长 -->
+            <div class="mt-3 flex items-center justify-between gap-2">
+              <div id="kpi-week-dots" class="flex items-center gap-1.5"></div>
+              <div class="text-[11px] text-gray-400 font-mono shrink-0">
+                本周累计 <span id="kpi-week-minutes" class="text-gray-200 font-semibold">0</span> 分钟
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 自然年运动热力图 -->
+        <div class="tech-card rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+                <i data-lucide="grid-3x3" class="w-4 h-4 text-blaze"></i>
+                年度运动热力图
+              </h2>
+              <p id="heatmap-year-summary" class="text-[11px] text-gray-400 mt-0.5">全年打卡 0 天 · 点击格子查看详情</p>
+            </div>
+            <!-- 年份切换器 -->
+            <div class="flex items-center gap-1 bg-white/[0.05] rounded-xl p-1 border border-white/[0.06]">
+              <button id="heatmap-prev-year" type="button" aria-label="上一年" class="w-8 h-8 rounded-lg hover:bg-white/[0.08] active:scale-95 flex items-center justify-center text-gray-300">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <span id="heatmap-year-label" class="px-1.5 text-xs font-mono font-bold text-white min-w-[44px] text-center">2026</span>
+              <button id="heatmap-next-year" type="button" aria-label="下一年" class="w-8 h-8 rounded-lg hover:bg-white/[0.08] active:scale-95 flex items-center justify-center text-gray-300">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- 热力图主体（左固定星期标签 + 右侧横向可滑动） -->
+          <div class="flex gap-2 items-start">
+            <div class="flex flex-col justify-between text-[10px] text-gray-500 pt-[20px] h-[129px] select-none shrink-0 font-mono">
+              <span>一</span>
+              <span>三</span>
+              <span>五</span>
+              <span>日</span>
+            </div>
+            <div id="heatmap-scroll-container" class="flex-1 overflow-x-auto no-scrollbar pb-1">
+              <div id="heatmap-inner" class="relative inline-block">
+                <div id="heatmap-months" class="relative h-[18px] mb-0.5 text-[10px] text-gray-400 font-mono"></div>
+                <div id="heatmap-grid" class="heatmap-grid"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 强度图例（严格对应无/低/中/高） -->
+          <div class="mt-3 pt-2.5 border-t border-white/[0.05] flex items-center justify-between text-[11px] text-gray-400">
+            <span>左右滑动查看 1–12 月</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px]">无</span>
+              <span class="w-3 h-3 rounded-[3px] heat-lv-0 inline-block"></span>
+              <span class="w-3 h-3 rounded-[3px] heat-lv-1 inline-block" title="低强度"></span>
+              <span class="w-3 h-3 rounded-[3px] heat-lv-2 inline-block" title="中强度"></span>
+              <span class="w-3 h-3 rounded-[3px] heat-lv-3 inline-block" title="高强度"></span>
+              <span class="text-[10px]">高</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 历史时间轴（位于打卡概览页下方） -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="history" class="w-4 h-4 text-blaze"></i>
+              历史时间轴
+              <span id="timeline-count-badge" class="text-[11px] font-mono font-normal text-gray-400">(0)</span>
+            </h2>
+            <button id="timeline-clear-filter" type="button" class="hidden-view text-[11px] text-blaze hover:underline">重置筛选</button>
+          </div>
+
+          <!-- 运动类型筛选胶囊 -->
+          <div id="timeline-filter-bar" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
+
+          <!-- 时间轴卡片列表 -->
+          <div id="timeline-list" class="space-y-2.5"></div>
+
+          <!-- 加载更多 -->
+          <button id="timeline-load-more" type="button" class="hidden-view w-full min-h-[44px] rounded-xl bg-white/[0.05] hover:bg-white/[0.09] active:scale-[0.99] transition text-xs font-medium text-gray-300 border border-white/[0.06]">
+            加载更多记录
+          </button>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 2: 统计复盘 (Review)                                  -->
+      <!-- ========================================================= -->
+      <section id="view-review" class="hidden-view space-y-4">
+
+        <!-- 维度切换器：月度 / 季度 / 年度 -->
+        <div class="tech-card rounded-2xl p-1.5 grid grid-cols-3 gap-1">
+          <button type="button" data-review-mode="month" class="review-mode-btn min-h-[40px] rounded-xl text-xs font-semibold transition">月度复盘</button>
+          <button type="button" data-review-mode="quarter" class="review-mode-btn min-h-[40px] rounded-xl text-xs font-semibold transition">季度复盘</button>
+          <button type="button" data-review-mode="year" class="review-mode-btn min-h-[40px] rounded-xl text-xs font-semibold transition">年度复盘</button>
+        </div>
+
+        <!-- 具体周期选择器 -->
+        <div class="flex items-center justify-between gap-2 tech-card rounded-2xl px-3 py-2">
+          <button id="review-prev-period" type="button" aria-label="上一周期" class="w-10 h-10 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 flex items-center justify-center text-gray-200">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <div class="text-center flex-1">
+            <div id="review-period-label" class="text-sm font-bold text-white font-mono">2026年 12月</div>
+            <button id="review-jump-current" type="button" class="hidden-view text-[10px] text-blaze mt-0.5 hover:underline">回到当前周期</button>
+          </div>
+          <button id="review-next-period" type="button" aria-label="下一周期" class="w-10 h-10 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] active:scale-95 flex items-center justify-center text-gray-200">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- 核心汇总卡片（5 项核心指标） -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="tech-card rounded-2xl p-3.5">
+            <div class="text-[11px] text-gray-400 flex items-center justify-between">
+              <span>总运动次数</span>
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-blaze"></i>
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="rev-total-count" class="text-2xl font-extrabold font-mono text-white">0</span>
+              <span class="text-xs text-gray-400">次</span>
+            </div>
+          </div>
+          <div class="tech-card rounded-2xl p-3.5">
+            <div class="text-[11px] text-gray-400 flex items-center justify-between">
+              <span>总运动时长</span>
+              <i data-lucide="clock" class="w-3.5 h-3.5 text-ember"></i>
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="rev-total-hours" class="text-2xl font-extrabold font-mono text-white">0.0</span>
+              <span class="text-xs text-gray-400">小时</span>
+            </div>
+          </div>
+          <div class="col-span-2 tech-card rounded-2xl p-3.5 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] text-gray-400">最常进行项目</div>
+              <div id="rev-top-category" class="mt-1 text-base font-bold text-white flex items-center gap-2">暂无数据</div>
+            </div>
+            <span id="rev-top-category-meta" class="text-xs font-mono text-gray-400"></span>
+          </div>
+          <div class="tech-card rounded-2xl p-3.5">
+            <div class="text-[11px] text-gray-400 flex items-center justify-between">
+              <span>平均精力值</span>
+              <i data-lucide="battery-charging" class="w-3.5 h-3.5 text-sky-400"></i>
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="rev-avg-energy" class="text-2xl font-extrabold font-mono text-sky-400">--</span>
+              <span class="text-xs text-gray-500">/ 5</span>
+            </div>
+          </div>
+          <div class="tech-card rounded-2xl p-3.5">
+            <div class="text-[11px] text-gray-400 flex items-center justify-between">
+              <span>平均恢复度</span>
+              <i data-lucide="heart-pulse" class="w-3.5 h-3.5 text-recover"></i>
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="rev-avg-recovery" class="text-2xl font-extrabold font-mono text-recover">--</span>
+              <span class="text-xs text-gray-500">/ 5</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 复盘小结海报卡片 + 一键保存分享图 -->
+        <div class="poster-surface rounded-2xl p-4 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-3">
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-blaze uppercase tracking-wider">
+              <span class="w-1.5 h-1.5 rounded-full bg-blaze"></span>
+              PulseLog Review Card
+            </span>
+            <span id="poster-period-tag" class="text-[11px] font-mono text-gray-400">2026.12</span>
+          </div>
+
+          <p id="review-summary-text" class="text-[15px] leading-relaxed font-medium text-gray-100">
+            本周期暂无运动记录，迈出第一步就是最好的开始！
+          </p>
+
+          <div class="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 text-[11px] font-mono text-gray-400">
+              <span>次数 <strong id="poster-mini-count" class="text-white">0</strong></span>
+              <span>时长 <strong id="poster-mini-hours" class="text-white">0h</strong></span>
+              <span>恢复 <strong id="poster-mini-recovery" class="text-recover">--</strong></span>
+            </div>
+            <button id="export-poster-btn" type="button" class="min-h-[38px] px-3.5 rounded-xl bg-blaze hover:bg-ember active:scale-95 transition text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg shadow-blaze/25 shrink-0">
+              <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+              保存分享图
+            </button>
+          </div>
+        </div>
+
+        <!-- 图表 1：运动类型占比环形图 -->
+        <div class="tech-card rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="pie-chart" class="w-4 h-4 text-blaze"></i>
+              运动类型占比
+            </h3>
+            <span class="text-[11px] text-gray-400">按打卡次数</span>
+          </div>
+          <div id="donut-empty" class="hidden-view py-10 text-center text-xs text-gray-500">该周期暂无运动数据</div>
+          <div id="donut-wrap" class="space-y-4">
+            <div class="relative h-52 w-full flex items-center justify-center">
+              <canvas id="chart-category-donut"></canvas>
+              <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span id="donut-center-value" class="text-2xl font-extrabold font-mono text-white">0</span>
+                <span class="text-[11px] text-gray-400">次训练</span>
+              </div>
+            </div>
+            <div id="donut-legend" class="grid grid-cols-2 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- 图表 2：时长与体感恢复双轴趋势图 -->
+        <div class="tech-card rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="trending-up" class="w-4 h-4 text-recover"></i>
+              时长与体感恢复趋势
+            </h3>
+            <span id="trend-granularity-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.06] text-gray-300">按日统计</span>
+          </div>
+          <p class="text-[11px] text-gray-400 mb-3">左轴橙柱为运动时长(分)，右轴绿/蓝折线为恢复度与精力值(1–5)</p>
+
+          <div id="trend-empty" class="hidden-view py-10 text-center text-xs text-gray-500">该周期暂无趋势数据</div>
+          <div id="trend-wrap" class="relative h-60 w-full">
+            <canvas id="chart-dual-trend"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 3: 数据管理 (Data Management)                         -->
+      <!-- ========================================================= -->
+      <section id="view-data" class="hidden-view space-y-4">
+
+        <!-- 数据概览卡 -->
+        <div class="tech-card rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div class="text-xs text-gray-400">本地存储状态（localStorage）</div>
+            <div class="mt-1 text-lg font-bold text-white font-mono">
+              <span id="data-total-logs">0</span> 条运动记录
+            </div>
+            <div id="data-storage-size" class="text-[11px] text-gray-400 mt-0.5">占用空间约 0 KB · 离线可用</div>
+          </div>
+          <div class="w-11 h-11 rounded-2xl bg-recover/15 border border-recover/25 flex items-center justify-center">
+            <i data-lucide="database" class="w-5 h-5 text-recover"></i>
+          </div>
+        </div>
+
+        <!-- 每周目标设定 -->
+        <div class="tech-card rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-bold text-white">每周运动目标天数</h3>
+              <p class="text-[11px] text-gray-400 mt-0.5">影响首页「本周运动进度」计算（周一至周日）</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="goal-minus-btn" type="button" class="w-10 h-10 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 flex items-center justify-center text-white font-bold text-lg">−</button>
+              <span id="goal-value-display" class="w-10 text-center text-base font-extrabold font-mono text-blaze">4</span>
+              <button id="goal-plus-btn" type="button" class="w-10 h-10 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-95 flex items-center justify-center text-white font-bold text-lg">+</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 自定义运动分类管理 -->
+        <div class="tech-card rounded-2xl p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="tags" class="w-4 h-4 text-blaze"></i>
+              运动分类管理
+            </h3>
+            <p class="text-[11px] text-gray-400 mt-0.5">自定义项目会同步至首页筛选与复盘环形图</p>
+          </div>
+
+          <!-- 新增自定义分类表单 -->
+          <div class="flex items-center gap-2">
+            <input id="data-new-cat-name" type="text" maxlength="12" placeholder="输入分类名（如：HIIT、瑜伽）" class="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-obsidian border border-white/[0.1] text-white placeholder-gray-500 focus:outline-none focus:border-blaze" />
+            <button id="data-add-cat-btn" type="button" class="min-h-[44px] px-4 rounded-xl bg-blaze hover:bg-ember active:scale-95 transition text-xs font-semibold text-white shrink-0">
+              添加
+            </button>
+          </div>
+
+          <!-- 已有分类列表 -->
+          <div id="data-categories-list" class="flex flex-wrap gap-2 pt-1"></div>
+        </div>
+
+        <!-- 备份与导出 -->
+        <div class="tech-card rounded-2xl p-4 space-y-2.5">
+          <h3 class="text-sm font-bold text-white flex items-center gap-1.5 mb-1">
+            <i data-lucide="shield-check" class="w-4 h-4 text-recover"></i>
+            数据备份与导出
+          </h3>
+          <p class="text-[11px] text-gray-400 leading-relaxed mb-2">
+            数据保存在当前手机浏览器本地，建议定期导出 JSON 备份，防止清理缓存或更换设备丢失。
+          </p>
+
+          <button id="btn-export-json" type="button" class="w-full min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] active:scale-[0.99] transition border border-white/[0.08] flex items-center justify-between">
+            <div class="flex items-center gap-3 text-left">
+              <div class="w-9 h-9 rounded-lg bg-blaze/15 flex items-center justify-center text-blaze">
+                <i data-lucide="download" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-white">一键导出 JSON 备份</div>
+                <div class="text-[11px] text-gray-400">包含所有记录、自定义分类与目标设置</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-500"></i>
+          </button>
+
+          <label for="input-import-json" class="w-full min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] active:scale-[0.99] transition border border-white/[0.08] flex items-center justify-between cursor-pointer">
+            <div class="flex items-center gap-3 text-left">
+              <div class="w-9 h-9 rounded-lg bg-recover/15 flex items-center justify-center text-recover">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-white">导入 JSON 恢复</div>
+                <div class="text-[11px] text-gray-400">支持「合并去重」或「覆盖恢复」</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-500"></i>
+          </label>
+          <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+
+          <button id="btn-export-csv" type="button" class="w-full min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] active:scale-[0.99] transition border border-white/[0.08] flex items-center justify-between">
+            <div class="flex items-center gap-3 text-left">
+              <div class="w-9 h-9 rounded-lg bg-sky-500/15 flex items-center justify-center text-sky-400">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-white">导出 CSV 表格（Excel 友好）</div>
+                <div class="text-[11px] text-gray-400">带 UTF-8 BOM 编码，电脑打开中文不乱码</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-500"></i>
+          </button>
+        </div>
+
+        <!-- 演示与重置 -->
+        <div class="tech-card rounded-2xl p-4 space-y-2.5">
+          <h3 class="text-sm font-bold text-white flex items-center gap-1.5 mb-1">
+            <i data-lucide="flask-conical" class="w-4 h-4 text-amber-400"></i>
+            演示数据与重置
+          </h3>
+
+          <button id="btn-generate-demo" type="button" class="w-full min-h-[46px] px-4 rounded-xl bg-blaze/15 hover:bg-blaze/25 active:scale-[0.99] transition border border-blaze/30 text-blaze text-xs font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="wand-2" class="w-4 h-4"></i>
+            生成近 90 天演示数据（预览热力图与复盘）
+          </button>
+
+          <button id="btn-clear-all" type="button" class="w-full min-h-[46px] px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 active:scale-[0.99] transition border border-red-500/25 text-red-400 text-xs font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            一键清空所有运动记录
+          </button>
+        </div>
+
+        <!-- PWA 提示卡 -->
+        <div class="rounded-2xl p-3.5 bg-white/[0.03] border border-white/[0.05] text-[11px] text-gray-400 leading-relaxed">
+          <strong class="text-gray-200">添加到手机主屏幕：</strong>
+          iOS Safari 点击底部「分享」图标 → 选择「添加到主屏幕」；Android Chrome 点击右上角菜单 →「添加到主屏幕」，即可像原生 App 一样全屏沉浸使用。
+        </div>
+      </section>
+    </main>
+
+    <!-- 悬浮快速记录按钮 (+) -->
+    <button id="fab-add-btn" type="button" aria-label="快速记录运动" class="fixed z-40 right-5 bottom-24 sm:right-[max(1.25rem,calc(50%-12.5rem))] w-14 h-14 rounded-2xl bg-gradient-to-br from-blaze to-ember text-white flex items-center justify-center accent-glow active:scale-90 hover:brightness-110 transition shadow-xl border border-white/20">
+      <i data-lucide="plus" class="w-7 h-7 stroke-[2.6]"></i>
+    </button>
+
+    <!-- 底部固定导航栏（3 Tab，单手大热区） -->
+    <nav class="fixed bottom-0 left-0 right-0 z-30 bg-obsidian/92 backdrop-blur-xl border-t border-white/[0.07] bottom-nav-safe">
+      <div class="max-w-md mx-auto grid grid-cols-3 px-2 pt-1.5">
+        <button type="button" data-tab="overview" class="nav-tab-btn min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl transition text-blaze">
+          <i data-lucide="flame" class="w-5 h-5"></i>
+          <span class="text-[11px] font-semibold">打卡概览</span>
+        </button>
+        <button type="button" data-tab="review" class="nav-tab-btn min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl transition text-gray-500">
+          <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+          <span class="text-[11px] font-semibold">统计复盘</span>
+        </button>
+        <button type="button" data-tab="data" class="nav-tab-btn min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl transition text-gray-500">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+          <span class="text-[11px] font-semibold">数据管理</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- OVERLAY 1: 底部抽屉式 15 秒快速记录表单                    -->
+  <!-- ========================================================= -->
+  <div id="log-drawer" class="sheet-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md bg-surface rounded-t-3xl border-t border-white/10 max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+
+      <!-- 拖拽条 & 头部 -->
+      <div class="px-5 pt-3 pb-3 border-b border-white/[0.06] shrink-0">
+        <div class="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3"></div>
+        <div class="flex items-center justify-between gap-2">
+          <h2 id="drawer-title" class="text-base font-bold text-white">快速记录运动</h2>
+          <div class="flex items-center gap-2">
+            <button id="btn-copy-last" type="button" class="hidden-view min-h-[34px] px-3 rounded-full bg-blaze/15 hover:bg-blaze/25 active:scale-95 transition border border-blaze/30 text-[11px] font-semibold text-blaze flex items-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              复制上次
+            </button>
+            <button id="drawer-close-btn" type="button" aria-label="关闭" class="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.12] flex items-center justify-center text-gray-300">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 表单滚动区 -->
+      <form id="workout-form" class="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+        <input type="hidden" id="form-log-id" value="" />
+
+        <!-- 1. 日期 -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label for="form-date" class="text-xs font-semibold text-gray-300">运动日期</label>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-quick-date="today" class="quick-date-btn px-2.5 py-1 rounded-lg bg-white/[0.06] text-[11px] text-gray-300 hover:bg-white/[0.12]">今天</button>
+              <button type="button" data-quick-date="yesterday" class="quick-date-btn px-2.5 py-1 rounded-lg bg-white/[0.06] text-[11px] text-gray-300 hover:bg-white/[0.12]">昨天</button>
+            </div>
+          </div>
+          <input id="form-date" type="date" required class="w-full min-h-[44px] px-3.5 rounded-xl bg-obsidian border border-white/[0.1] text-white font-mono focus:outline-none focus:border-blaze" />
+        </div>
+
+        <!-- 2. 运动类型（支持一键 + 自定义） -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-gray-300">运动类型</span>
+            <span class="text-[11px] text-gray-500">点选或新建自定义标签</span>
+          </div>
+          <div id="form-category-grid" class="flex flex-wrap gap-2"></div>
+
+          <!-- 展开的新建自定义分类输入条 -->
+          <div id="inline-custom-cat-box" class="hidden-view mt-2.5 p-2.5 rounded-xl bg-obsidian border border-blaze/40 flex items-center gap-2">
+            <input id="inline-custom-cat-input" type="text" maxlength="12" placeholder="输入新运动名（如：HIIT）" class="flex-1 min-h-[38px] px-2.5 rounded-lg bg-surface text-white placeholder-gray-500 focus:outline-none" />
+            <button id="inline-custom-cat-save" type="button" class="min-h-[38px] px-3.5 rounded-lg bg-blaze text-white text-xs font-semibold shrink-0">创建</button>
+          </div>
+        </div>
+
+        <!-- 3. 运动时长（快捷档位 + 步进输入） -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label for="form-duration" class="text-xs font-semibold text-gray-300">运动时长（分钟）</label>
+            <div id="duration-preset-bar" class="flex items-center gap-1.5"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="dur-minus" type="button" class="w-12 h-11 rounded-xl bg-obsidian border border-white/[0.1] text-white font-bold text-lg active:scale-95">−5</button>
+            <input id="form-duration" type="number" min="1" max="600" step="1" value="45" required class="flex-1 min-h-[44px] text-center rounded-xl bg-obsidian border border-white/[0.1] text-white font-mono font-bold text-lg focus:outline-none focus:border-blaze" />
+            <button id="dur-plus" type="button" class="w-12 h-11 rounded-xl bg-obsidian border border-white/[0.1] text-white font-bold text-lg active:scale-95">+5</button>
+          </div>
+        </div>
+
+        <!-- 4. 训练强度（低 / 中 / 高） -->
+        <div>
+          <span class="block text-xs font-semibold text-gray-300 mb-2">训练强度</span>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-intensity="low" class="intensity-btn min-h-[46px] rounded-xl border text-xs font-semibold transition flex flex-col items-center justify-center gap-0.5">
+              <span>低强度</span>
+              <span class="text-[10px] opacity-70">轻松有氧</span>
+            </button>
+            <button type="button" data-intensity="medium" class="intensity-btn min-h-[46px] rounded-xl border text-xs font-semibold transition flex flex-col items-center justify-center gap-0.5">
+              <span>中强度</span>
+              <span class="text-[10px] opacity-70">标准训练</span>
+            </button>
+            <button type="button" data-intensity="high" class="intensity-btn min-h-[46px] rounded-xl border text-xs font-semibold transition flex flex-col items-center justify-center gap-0.5">
+              <span>高强度</span>
+              <span class="text-[10px] opacity-70">极限燃脂</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 5. 体感与恢复评分（1-5分 大触控按钮 + 同步滑块） -->
+        <div class="p-3.5 rounded-2xl bg-obsidian/90 border border-white/[0.07] space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="heart-pulse" class="w-4 h-4 text-recover"></i>
+              体感与恢复评分
+            </span>
+            <span class="text-[11px] text-gray-500">1 最低 · 5 最佳</span>
+          </div>
+
+          <!-- 精力状态 -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-gray-300 font-medium">精力状态</span>
+              <span id="energy-label" class="font-mono font-semibold text-sky-400">4 分 · 精力良好</span>
+            </div>
+            <div id="energy-pills" class="grid grid-cols-5 gap-1.5"></div>
+            <input id="form-energy" type="range" min="1" max="5" step="1" value="4" class="touch-slider" style="--slider-color: #38BDF8;" />
+          </div>
+
+          <!-- 肌肉恢复度 -->
+          <div class="space-y-2 pt-2 border-t border-white/[0.06]">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-gray-300 font-medium">肌肉恢复度</span>
+              <span id="recovery-label" class="font-mono font-semibold text-recover">4 分 · 恢复良好</span>
+            </div>
+            <div id="recovery-pills" class="grid grid-cols-5 gap-1.5"></div>
+            <input id="form-recovery" type="range" min="1" max="5" step="1" value="4" class="touch-slider" style="--slider-color: #4ADE80;" />
+          </div>
+
+          <!-- 综合体感标签 -->
+          <div class="pt-2 border-t border-white/[0.06]">
+            <span class="block text-xs text-gray-300 font-medium mb-2">综合体感标签</span>
+            <div id="feeling-tags-grid" class="grid grid-cols-2 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- 6. 简短备注 -->
+        <div>
+          <label for="form-note" class="block text-xs font-semibold text-gray-300 mb-2">简短备注（可选）</label>
+          <textarea id="form-note" rows="2" maxlength="160" placeholder="例如：深蹲 80kg×5、配速 5'15&quot;、左肩略紧需拉伸..." class="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/[0.1] text-white placeholder-gray-500 focus:outline-none focus:border-blaze resize-none"></textarea>
+        </div>
+      </form>
+
+      <!-- 底部固定保存栏 -->
+      <div class="px-5 py-3.5 border-t border-white/[0.07] bg-surface/95 shrink-0" style="padding-bottom: calc(0.875rem + var(--safe-bottom));">
+        <button id="form-submit-btn" type="submit" form="workout-form" class="w-full min-h-[50px] rounded-2xl bg-gradient-to-r from-blaze to-ember hover:brightness-110 active:scale-[0.98] transition text-sm font-bold text-white accent-glow flex items-center justify-center gap-2">
+          <i data-lucide="check" class="w-4 h-4 stroke-[2.6]"></i>
+          <span id="form-submit-label">完成打卡</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- OVERLAY 2: 热力图某日详情弹窗                              -->
+  <!-- ========================================================= -->
+  <div id="day-detail-modal" class="sheet-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="sheet-panel w-full max-w-md bg-surface rounded-t-3xl sm:rounded-3xl border border-white/10 max-h-[82dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between">
+        <div>
+          <h3 id="day-modal-date" class="text-base font-bold text-white font-mono">2026-12-11</h3>
+          <p id="day-modal-meta" class="text-xs text-gray-400 mt-0.5">周五 · 0 条记录</p>
+        </div>
+        <button id="day-modal-close" type="button" class="w-9 h-9 rounded-full bg-white/[0.07] flex items-center justify-center text-gray-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="day-modal-list" class="flex-1 overflow-y-auto p-4 space-y-2.5"></div>
+      <div class="p-4 border-t border-white/[0.07]" style="padding-bottom: calc(1rem + var(--safe-bottom));">
+        <button id="day-modal-add-btn" type="button" class="w-full min-h-[46px] rounded-xl bg-blaze hover:bg-ember active:scale-[0.98] transition text-xs font-bold text-white flex items-center justify-center gap-1.5">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          为这一天补记运动
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- OVERLAY 3: JSON 导入方式选择弹窗（合并去重 / 覆盖恢复）     -->
+  <!-- ========================================================= -->
+  <div id="import-modal" class="sheet-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="modal-panel w-full max-w-sm bg-surface rounded-3xl border border-white/10 p-5 space-y-4 shadow-2xl">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-recover/15 text-recover flex items-center justify-center shrink-0">
+          <i data-lucide="file-json" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-white">确认导入 JSON 备份</h3>
+          <p id="import-modal-summary" class="text-xs text-gray-400 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <button id="import-merge-btn" type="button" class="w-full min-h-[48px] px-4 rounded-xl bg-blaze hover:bg-ember active:scale-[0.98] transition text-xs font-bold text-white flex flex-col items-center justify-center">
+          <span>合并去重导入（推荐）</span>
+          <span class="text-[10px] font-normal opacity-85">保留现有数据，仅合入新记录与新分类</span>
+        </button>
+        <button id="import-replace-btn" type="button" class="w-full min-h-[48px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.98] transition border border-amber-500/35 text-xs font-bold text-amber-300 flex flex-col items-center justify-center">
+          <span>覆盖恢复</span>
+          <span class="text-[10px] font-normal opacity-80">清空当前记录并完全替换为备份文件内容</span>
+        </button>
+        <button id="import-cancel-btn" type="button" class="w-full min-h-[42px] rounded-xl bg-white/[0.06] text-xs font-semibold text-gray-300">
+          取消
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- OVERLAY 4: 通用二次确认弹窗                                -->
+  <!-- ========================================================= -->
+  <div id="confirm-modal" class="sheet-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="modal-panel w-full max-w-sm bg-surface rounded-3xl border border-white/10 p-5 space-y-4 shadow-2xl">
+      <div>
+        <h3 id="confirm-title" class="text-base font-bold text-white">确认操作</h3>
+        <p id="confirm-message" class="text-xs text-gray-400 mt-1.5 leading-relaxed"></p>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="confirm-cancel-btn" type="button" class="min-h-[44px] rounded-xl bg-white/[0.07] text-xs font-semibold text-gray-300">取消</button>
+        <button id="confirm-ok-btn" type="button" class="min-h-[44px] rounded-xl bg-red-500 hover:bg-red-600 text-xs font-bold text-white">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- OVERLAY 5: 分享海报预览与下载弹窗                          -->
+  <!-- ========================================================= -->
+  <div id="poster-modal" class="sheet-backdrop fixed inset-0 z-50 bg-black/92 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="modal-panel w-full max-w-sm bg-[#14181F] rounded-3xl border border-white/15 p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white">复盘分享海报</h3>
+          <p class="text-[11px] text-gray-400">可点击下载，或在手机上长按图片保存相册</p>
+        </div>
+        <button id="poster-modal-close" type="button" class="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-gray-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="rounded-2xl overflow-hidden border border-white/10 bg-obsidian">
+        <img id="poster-preview-img" alt="复盘分享图" class="w-full h-auto block" />
+      </div>
+      <a id="poster-download-link" download="pulselog-review.png" class="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-blaze to-ember text-xs font-bold text-white flex items-center justify-center gap-2 accent-glow">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        直接下载高清 PNG
+      </a>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none w-[90%] max-w-sm flex flex-col items-center gap-2"></div>
+
+  <!-- ========================================================= -->
+  <!-- 主应用脚本（清晰模块化：配置 -> 存储 -> 业务 -> 渲染 -> 事件） -->
+  <!-- ========================================================= -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* =======================================================
+       * 1. APP_CONFIG —— 配色与分类自定义配置区（修改此处即可全局生效）
+       * ======================================================= */
+      const APP_CONFIG = {
+        appName: 'PulseLog',
+        storageKey: 'pulselog_data_v1',
+        // 主色调与热力图色阶（活力橙燃脂风 + 荧光绿恢复反馈）
+        theme: {
+          primary: '#FF5E1A',      // 主色调（活力橙）
+          bright: '#FF7A00',       // 高亮辅助橙
+          recoveryGood: '#4ADE80', // 恢复良好（荧光绿）
+          recoveryMid: '#F59E0B',  // 恢复一般（琥珀黄）
+          recoveryLow: '#EF4444',  // 恢复偏低（警示红）
+          energyLine: '#38BDF8',   // 精力折线（电光蓝）
+          heatLevels: ['#1B2028', '#6B2D14', '#C2410C', '#FF5E1A'] // 无 / 低 / 中 / 高
+        },
+        // 默认 6 大运动分类（可直接增删或调整 color）
+        defaultCategories: [
+          { id: 'strength', name: '力量训练', color: '#FF5E1A', icon: 'dumbbell', isDefault: true },
+          { id: 'running',  name: '跑步',     color: '#FB923C', icon: 'footprints', isDefault: true },
+          { id: 'cycling',  name: '骑行',     color: '#FACC15', icon: 'bike', isDefault: true },
+          { id: 'sports',   name: '球类',     color: '#38BDF8', icon: 'dribbble', isDefault: true },
+          { id: 'swimming', name: '游泳',     color: '#2DD4BF', icon: 'waves', isDefault: true },
+          { id: 'other',    name: '其他',     color: '#A78BFA', icon: 'sparkles', isDefault: true }
+        ],
+        // 新建自定义分类时自动轮询分配的和谐高对比配色
+        customCategoryPalette: [
+          '#EC4899', '#22C55E', '#F97316', '#06B6D4', '#EAB308', '#C084FC', '#F43F5E', '#84CC16'
+        ],
+        durationPresets: [20, 30, 45, 60, 90],
+        feelingTags: [
+          { label: '状态爆棚', emoji: '🔥' },
+          { label: '中规中矩', emoji: '👌' },
+          { label: '略感吃力', emoji: '😮‍💨' },
+          { label: '需要休息', emoji: '🪫' }
+        ],
+        energyDescriptions: {
+          1: '极度疲惫',
+          2: '略显乏力',
+          3: '状态平稳',
+          4: '精力良好',
+          5: '精力充沛'
+        },
+        recoveryDescriptions: {
+          1: '严重酸痛',
+          2: '肌肉紧绷',
+          3: '基本恢复',
+          4: '恢复良好',
+          5: '完全恢复'
+        },
+        intensityMeta: {
+          low:    { label: '低强度', short: '低', level: 1, badgeClass: 'bg-[#6B2D14]/60 text-orange-200 border-orange-500/30' },
+          medium: { label: '中强度', short: '中', level: 2, badgeClass: 'bg-[#C2410C]/45 text-orange-100 border-orange-400/40' },
+          high:   { label: '高强度', short: '高', level: 3, badgeClass: 'bg-blaze/30 text-orange-100 border-blaze/60' }
+        }
+      };
+
+      /* =======================================================
+       * 2. 日期与工具函数（全程本地日历计算，无 UTC 跨日 Bug）
+       * ======================================================= */
+      const WEEKDAY_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+      function formatLocalDate(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function parseLocalDate(str) {
+        const [y, m, d] = str.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function addDays(dateStr, delta) {
+        const dt = parseLocalDate(dateStr);
+        dt.setDate(dt.getDate() + delta);
+        return formatLocalDate(dt);
+      }
+
+      function getTodayStr() {
+        return formatLocalDate(new Date());
+      }
+
+      function getMondayIndex(date) {
+        return (date.getDay() + 6) % 7; // Mon=0 ... Sun=6
+      }
+
+      function formatShortDateCN(dateStr) {
+        const dt = parseLocalDate(dateStr);
+        return `${dt.getMonth() + 1}月${dt.getDate()}日 ${WEEKDAY_CN[dt.getDay()]}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function genId(prefix = 'log') {
+        return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      function getScoreColor(score) {
+        if (score >= 4) return APP_CONFIG.theme.recoveryGood;
+        if (score >= 3) return APP_CONFIG.theme.recoveryMid;
+        return APP_CONFIG.theme.recoveryLow;
+      }
+
+      function getScoreTextClass(score) {
+        if (score >= 4) return 'text-recover';
+        if (score >= 3) return 'text-amber-400';
+        return 'text-red-400';
+      }
+
+      /* =======================================================
+       * 3. 应用状态与 localStorage 持久化
+       * ======================================================= */
+      const todayDate = new Date();
+      const state = {
+        activeTab: 'overview',
+        heatmapYear: todayDate.getFullYear(),
+        timelineFilter: 'all',
+        timelineVisibleCount: 20,
+        reviewMode: 'month', // 'month' | 'quarter' | 'year'
+        reviewYear: todayDate.getFullYear(),
+        reviewMonth: todayDate.getMonth() + 1, // 1..12
+        reviewQuarter: Math.floor(todayDate.getMonth() / 3) + 1, // 1..4
+        // 表单临时状态
+        formCategoryId: 'strength',
+        formIntensity: 'medium',
+        formFeeling: '状态爆棚',
+        formFeelingManual: false,
+        // 弹窗上下文
+        activeDayModalDate: null,
+        pendingImportData: null,
+        confirmCallback: null,
+        // Chart.js 实例引用
+        charts: {
+          donut: null,
+          trend: null
+        },
+        // 持久化核心数据
+        data: null
+      };
+
+      function createDefaultData() {
+        return {
+          version: 1,
+          settings: { weeklyTargetDays: 4 },
+          categories: APP_CONFIG.defaultCategories.map(c => ({ ...c })),
+          logs: []
+        };
+      }
+
+      function loadStore() {
+        try {
+          const raw = localStorage.getItem(APP_CONFIG.storageKey);
+          if (!raw) {
+            state.data = createDefaultData();
+            return;
+          }
+          const parsed = JSON.parse(raw);
+          const mergedCats = mergeCategories(APP_CONFIG.defaultCategories, parsed.categories || []);
+          state.data = {
+            version: 1,
+            settings: {
+              weeklyTargetDays: Math.min(7, Math.max(1, Number(parsed.settings?.weeklyTargetDays) || 4))
+            },
+            categories: mergedCats,
+            logs: Array.isArray(parsed.logs) ? parsed.logs.map(normalizeLog).filter(Boolean) : []
+          };
+        } catch (err) {
+          console.error('Failed to load localStorage:', err);
+          state.data = createDefaultData();
+        }
+      }
+
+      function saveStore() {
+        try {
+          localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(state.data));
+        } catch (err) {
+          showToast('保存失败：浏览器本地空间可能已满', 'error');
+        }
+      }
+
+      function mergeCategories(baseList, incomingList) {
+        const map = new Map();
+        baseList.forEach(c => map.set(c.id, { ...c }));
+        (incomingList || []).forEach(c => {
+          if (!c || !c.id || !c.name) return;
+          if (!map.has(c.id)) {
+            map.set(c.id, {
+              id: String(c.id),
+              name: String(c.name).slice(0, 12),
+              color: c.color || APP_CONFIG.customCategoryPalette[map.size % APP_CONFIG.customCategoryPalette.length],
+              icon: c.icon || 'tag',
+              isDefault: Boolean(c.isDefault)
+            });
+          }
+        });
+        return Array.from(map.values());
+      }
+
+      function normalizeLog(item) {
+        if (!item || typeof item !== 'object') return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return null;
+        const duration = Math.max(1, Math.min(600, Math.round(Number(item.duration) || 30)));
+        const intensity = ['low', 'medium', 'high'].includes(item.intensity) ? item.intensity : 'medium';
+        const energy = Math.max(1, Math.min(5, Math.round(Number(item.energy) || 3)));
+        const recovery = Math.max(1, Math.min(5, Math.round(Number(item.recovery) || 3)));
+        return {
+          id: String(item.id || genId('log')),
+          date: item.date,
+          categoryId: String(item.categoryId || 'other'),
+          duration,
+          intensity,
+          energy,
+          recovery,
+          feeling: String(item.feeling || '中规中矩'),
+          note: String(item.note || '').slice(0, 160),
+          createdAt: Number(item.createdAt) || Date.now(),
+          updatedAt: Number(item.updatedAt) || Date.now()
+        };
+      }
+
+      function getCategoryById(id) {
+        return state.data.categories.find(c => c.id === id)
+          || state.data.categories.find(c => c.id === 'other')
+          || APP_CONFIG.defaultCategories[APP_CONFIG.defaultCategories.length - 1];
+      }
+
+      function addCustomCategory(rawName) {
+        const name = rawName.trim().slice(0, 12);
+        if (!name) {
+          showToast('请输入分类名称', 'error');
+          return null;
+        }
+        const existing = state.data.categories.find(c => c.name.toLowerCase() === name.toLowerCase());
+        if (existing) {
+          showToast(`分类「${existing.name}」已存在`, 'info');
+          return existing;
+        }
+        const customCount = state.data.categories.filter(c => !c.isDefault).length;
+        const color = APP_CONFIG.customCategoryPalette[customCount % APP_CONFIG.customCategoryPalette.length];
+        const newCat = {
+          id: genId('cat'),
+          name,
+          color,
+          icon: 'tag',
+          isDefault: false
+        };
+        state.data.categories.push(newCat);
+        saveStore();
+        showToast(`已创建自定义分类「${name}」`, 'success');
+        return newCat;
+      }
+
+      function deleteCustomCategory(catId) {
+        const cat = state.data.categories.find(c => c.id === catId);
+        if (!cat || cat.isDefault) return;
+        const affected = state.data.logs.filter(l => l.categoryId === catId).length;
+        const msg = affected > 0
+          ? `删除「${cat.name}」后，原有的 ${affected} 条相关记录将自动归类至「其他」，是否继续？`
+          : `确定要删除自定义分类「${cat.name}」吗？`;
+        openConfirmModal('删除自定义分类', msg, () => {
+          state.data.logs.forEach(l => {
+            if (l.categoryId === catId) l.categoryId = 'other';
+          });
+          state.data.categories = state.data.categories.filter(c => c.id !== catId);
+          if (state.timelineFilter === catId) state.timelineFilter = 'all';
+          saveStore();
+          renderAll();
+          showToast(`已删除分类「${cat.name}」`, 'info');
+        });
+      }
+
+      /* =======================================================
+       * 4. 核心领域计算（连胜 / 本周进度 / 热力图 / 复盘聚合）
+       * ======================================================= */
+      function getSortedLogs() {
+        return [...state.data.logs].sort((a, b) => {
+          if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+      }
+
+      function computeStreaks() {
+        const dateSet = new Set(state.data.logs.map(l => l.date));
+        const today = getTodayStr();
+        const yesterday = addDays(today, -1);
+
+        // 当前连续天数（今日未打卡时保留截止昨天的连续记录，不提前清零）
+        let currentStreak = 0;
+        let pendingToday = false;
+        let loggedToday = dateSet.has(today);
+
+        if (loggedToday) {
+          let cursor = today;
+          while (dateSet.has(cursor)) {
+            currentStreak++;
+            cursor = addDays(cursor, -1);
+          }
+        } else if (dateSet.has(yesterday)) {
+          pendingToday = true;
+          let cursor = yesterday;
+          while (dateSet.has(cursor)) {
+            currentStreak++;
+            cursor = addDays(cursor, -1);
+          }
+        }
+
+        // 历史最长连续天数
+        const sortedDates = Array.from(dateSet).sort();
+        let longestStreak = 0;
+        let run = 0;
+        let prev = null;
+        for (const d of sortedDates) {
+          if (prev && addDays(prev, 1) === d) {
+            run++;
+          } else {
+            run = 1;
+          }
+          if (run > longestStreak) longestStreak = run;
+          prev = d;
+        }
+
+        return { currentStreak, longestStreak, pendingToday, loggedToday };
+      }
+
+      function computeWeeklyProgress() {
+        const now = new Date();
+        const monIdx = getMondayIndex(now);
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - monIdx);
+        const weekDates = [];
+        for (let i = 0; i < 7; i++) {
+          const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+          weekDates.push(formatLocalDate(dt));
+        }
+        const weekSet = new Set(weekDates);
+        const doneDaysSet = new Set();
+        let totalMinutes = 0;
+
+        state.data.logs.forEach(log => {
+          if (weekSet.has(log.date)) {
+            doneDaysSet.add(log.date);
+            totalMinutes += log.duration;
+          }
+        });
+
+        const targetDays = state.data.settings.weeklyTargetDays || 4;
+        const doneDays = doneDaysSet.size;
+        const percent = Math.min(100, Math.round((doneDays / targetDays) * 100));
+
+        return {
+          weekDates,
+          doneDaysSet,
+          doneDays,
+          targetDays,
+          totalMinutes,
+          percent,
+          reached: doneDays >= targetDays
+        };
+      }
+
+      function getLogsByDateMap() {
+        const map = new Map();
+        state.data.logs.forEach(log => {
+          if (!map.has(log.date)) map.set(log.date, []);
+          map.get(log.date).push(log);
+        });
+        return map;
+      }
+
+      function getDayMaxIntensityLevel(dayLogs) {
+        if (!dayLogs || dayLogs.length === 0) return 0;
+        let maxLv = 1;
+        for (const l of dayLogs) {
+          const lv = APP_CONFIG.intensityMeta[l.intensity]?.level || 1;
+          if (lv > maxLv) maxLv = lv;
+        }
+        return maxLv;
+      }
+
+      // 周期复盘计算
+      function computeReviewData() {
+        const { reviewMode, reviewYear, reviewMonth, reviewQuarter } = state;
+        let startDate, endDate, periodLabel, shortTag, granularityText;
+
+        if (reviewMode === 'month') {
+          const lastDay = new Date(reviewYear, reviewMonth, 0).getDate();
+          startDate = `${reviewYear}-${String(reviewMonth).padStart(2, '0')}-01`;
+          endDate = `${reviewYear}-${String(reviewMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+          periodLabel = `${reviewYear}年 ${reviewMonth}月`;
+          shortTag = `${reviewYear}.${String(reviewMonth).padStart(2, '0')}`;
+          granularityText = '按日统计';
+        } else if (reviewMode === 'quarter') {
+          const startM = (reviewQuarter - 1) * 3 + 1;
+          const endM = startM + 2;
+          const lastDay = new Date(reviewYear, endM, 0).getDate();
+          startDate = `${reviewYear}-${String(startM).padStart(2, '0')}-01`;
+          endDate = `${reviewYear}-${String(endM).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+          periodLabel = `${reviewYear}年 Q${reviewQuarter}`;
+          shortTag = `${reviewYear} Q${reviewQuarter}`;
+          granularityText = '按周聚合';
+        } else {
+          startDate = `${reviewYear}-01-01`;
+          endDate = `${reviewYear}-12-31`;
+          periodLabel = `${reviewYear}年 全年`;
+          shortTag = `${reviewYear} ANNUAL`;
+          granularityText = '按月聚合';
+        }
+
+        const periodLogs = state.data.logs.filter(l => l.date >= startDate && l.date <= endDate);
+        const totalCount = periodLogs.length;
+        const totalMinutes = periodLogs.reduce((sum, l) => sum + l.duration, 0);
+        const totalHours = +(totalMinutes / 60).toFixed(1);
+        const avgEnergy = totalCount ? +(periodLogs.reduce((s, l) => s + l.energy, 0) / totalCount).toFixed(1) : null;
+        const avgRecovery = totalCount ? +(periodLogs.reduce((s, l) => s + l.recovery, 0) / totalCount).toFixed(1) : null;
+
+        // 分类占比统计
+        const catMap = new Map();
+        periodLogs.forEach(l => {
+          const prev = catMap.get(l.categoryId) || { count: 0, minutes: 0 };
+          prev.count += 1;
+          prev.minutes += l.duration;
+          catMap.set(l.categoryId, prev);
+        });
+        const categoryStats = Array.from(catMap.entries())
+          .map(([catId, stat]) => ({
+            category: getCategoryById(catId),
+            count: stat.count,
+            minutes: stat.minutes,
+            percent: totalCount ? Math.round((stat.count / totalCount) * 100) : 0
+          }))
+          .sort((a, b) => b.count - a.count || b.minutes - a.minutes);
+
+        const topCategory = categoryStats[0] || null;
+
+        // 双轴趋势聚合桶
+        const buckets = buildTrendBuckets(reviewMode, reviewYear, reviewMonth, reviewQuarter, periodLogs);
+
+        // 生成智能复盘小结文案
+        const summaryText = generateReviewSummary({
+          reviewMode,
+          totalCount,
+          totalHours,
+          topCategory,
+          avgEnergy,
+          avgRecovery
+        });
+
+        return {
+          periodLabel,
+          shortTag,
+          granularityText,
+          totalCount,
+          totalMinutes,
+          totalHours,
+          avgEnergy,
+          avgRecovery,
+          categoryStats,
+          topCategory,
+          buckets,
+          summaryText
+        };
+      }
+
+      function buildTrendBuckets(mode, year, month, quarter, logs) {
+        const labels = [];
+        const durations = [];
+        const recoveries = [];
+        const energies = [];
+        const tooltipRanges = [];
+
+        if (mode === 'month') {
+          const daysInMonth = new Date(year, month, 0).getDate();
+          const byDay = new Map();
+          logs.forEach(l => {
+            const d = Number(l.date.slice(8, 10));
+            if (!byDay.has(d)) byDay.set(d, []);
+            byDay.get(d).push(l);
+          });
+          for (let d = 1; d <= daysInMonth; d++) {
+            labels.push(`${d}日`);
+            tooltipRanges.push(`${month}月${d}日`);
+            const list = byDay.get(d);
+            if (list && list.length) {
+              durations.push(list.reduce((s, l) => s + l.duration, 0));
+              recoveries.push(+(list.reduce((s, l) => s + l.recovery, 0) / list.length).toFixed(2));
+              energies.push(+(list.reduce((s, l) => s + l.energy, 0) / list.length).toFixed(2));
+            } else {
+              durations.push(0);
+              recoveries.push(null);
+              energies.push(null);
+            }
+          }
+        } else if (mode === 'quarter') {
+          const startM = (quarter - 1) * 3 + 1;
+          const endM = startM + 2;
+          const qStart = new Date(year, startM - 1, 1);
+          const qEnd = new Date(year, endM, 0);
+
+          // 按自然周（周一为界）分桶
+          let cur = new Date(qStart);
+          let weekIdx = 1;
+          while (cur <= qEnd) {
+            const wStart = new Date(cur);
+            const daysToSunday = 6 - getMondayIndex(wStart);
+            const wEnd = new Date(wStart.getFullYear(), wStart.getMonth(), wStart.getDate() + daysToSunday);
+            const clampedEnd = wEnd > qEnd ? qEnd : wEnd;
+
+            const sStr = formatLocalDate(wStart);
+            const eStr = formatLocalDate(clampedEnd);
+            const list = logs.filter(l => l.date >= sStr && l.date <= eStr);
+
+            labels.push(`W${weekIdx}`);
+            tooltipRanges.push(`${wStart.getMonth() + 1}/${wStart.getDate()} - ${clampedEnd.getMonth() + 1}/${clampedEnd.getDate()}`);
+            if (list.length) {
+              durations.push(list.reduce((s, l) => s + l.duration, 0));
+              recoveries.push(+(list.reduce((s, l) => s + l.recovery, 0) / list.length).toFixed(2));
+              energies.push(+(list.reduce((s, l) => s + l.energy, 0) / list.length).toFixed(2));
+            } else {
+              durations.push(0);
+              recoveries.push(null);
+              energies.push(null);
+            }
+
+            cur = new Date(clampedEnd.getFullYear(), clampedEnd.getMonth(), clampedEnd.getDate() + 1);
+            weekIdx++;
+          }
+        } else {
+          for (let m = 1; m <= 12; m++) {
+            const prefix = `${year}-${String(m).padStart(2, '0')}`;
+            const list = logs.filter(l => l.date.startsWith(prefix));
+            labels.push(`${m}月`);
+            tooltipRanges.push(`${year}年${m}月`);
+            if (list.length) {
+              durations.push(list.reduce((s, l) => s + l.duration, 0));
+              recoveries.push(+(list.reduce((s, l) => s + l.recovery, 0) / list.length).toFixed(2));
+              energies.push(+(list.reduce((s, l) => s + l.energy, 0) / list.length).toFixed(2));
+            } else {
+              durations.push(0);
+              recoveries.push(null);
+              energies.push(null);
+            }
+          }
+        }
+
+        return { labels, durations, recoveries, energies, tooltipRanges };
+      }
+
+      function generateReviewSummary({ reviewMode, totalCount, totalHours, topCategory, avgEnergy, avgRecovery }) {
+        const unit = reviewMode === 'month' ? '本月' : reviewMode === 'quarter' ? '本季度' : '本年度';
+        if (totalCount === 0) {
+          return `${unit}暂时还没有运动记录。换上运动装备，从一次 20 分钟的轻训练开始点亮热力图吧！`;
+        }
+        const topPart = topCategory ? `最热衷「${topCategory.category.name}」（${topCategory.count} 次），` : '';
+        let recoveryTone = '';
+        if (avgRecovery >= 4.2) {
+          recoveryTone = `平均恢复度高达 ${avgRecovery} 分，训练节奏与恢复状态非常稳健！`;
+        } else if (avgRecovery >= 3.5) {
+          recoveryTone = `平均恢复度保持在 ${avgRecovery} 分、精力 ${avgEnergy} 分，整体负荷把控得当，继续保持！`;
+        } else if (avgRecovery >= 2.8) {
+          recoveryTone = `平均恢复度为 ${avgRecovery} 分，训练拼劲十足，建议适当穿插拉伸与主动恢复日。`;
+        } else {
+          recoveryTone = `平均恢复度仅 ${avgRecovery} 分，身体发出疲劳信号，下阶段请优先保证睡眠与减量恢复！`;
+        }
+        return `${unit}共挥汗 ${totalCount} 次，累计 ${totalHours} 小时，${topPart}${recoveryTone}`;
+      }
+
+      /* =======================================================
+       * 5. 渲染模块（Overview / Review / Data / Modals）
+       * ======================================================= */
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      function renderAll() {
+        renderHeaderBadge();
+        renderOverview();
+        if (state.activeTab === 'review') {
+          renderReview();
+        }
+        renderDataTab();
+        refreshIcons();
+      }
+
+      function renderHeaderBadge() {
+        const today = getTodayStr();
+        const todayLogs = state.data.logs.filter(l => l.date === today);
+        const badge = document.getElementById('header-today-badge');
+        const btn = document.getElementById('header-quick-today-btn');
+        if (todayLogs.length > 0) {
+          const mins = todayLogs.reduce((s, l) => s + l.duration, 0);
+          badge.textContent = `今日已练 ${mins}m`;
+          btn.classList.add('border-recover/40', 'bg-recover/10');
+          btn.classList.remove('border-white/[0.06]', 'bg-white/[0.06]');
+        } else {
+          badge.textContent = '今日待打卡';
+          btn.classList.remove('border-recover/40', 'bg-recover/10');
+          btn.classList.add('border-white/[0.06]', 'bg-white/[0.06]');
+        }
+      }
+
+      function renderOverview() {
+        // 空状态引导条
+        const banner = document.getElementById('empty-onboarding-banner');
+        banner.classList.toggle('hidden-view', state.data.logs.length > 0);
+
+        // 1. 连续天数与本周进度
+        const streak = computeStreaks();
+        document.getElementById('kpi-current-streak').textContent = streak.currentStreak;
+        document.getElementById('kpi-longest-streak').textContent = streak.longestStreak;
+        document.getElementById('kpi-total-sessions-mini').textContent = `累计打卡 ${state.data.logs.length} 次`;
+
+        const streakStatus = document.getElementById('kpi-streak-status');
+        if (streak.loggedToday) {
+          streakStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-recover"></span><span class="text-recover font-medium">今日已延续连胜</span>`;
+        } else if (streak.pendingToday) {
+          streakStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-blaze pulse-dot"></span><span class="text-blaze font-medium">今日待续 · 打卡即 +1</span>`;
+        } else {
+          streakStatus.innerHTML = `<span class="text-gray-400">今天开启新连胜</span>`;
+        }
+
+        const week = computeWeeklyProgress();
+        document.getElementById('kpi-week-days').textContent = week.doneDays;
+        document.getElementById('kpi-week-target').textContent = week.targetDays;
+        document.getElementById('kpi-week-minutes').textContent = week.totalMinutes;
+        document.getElementById('kpi-week-badge').classList.toggle('hidden-view', !week.reached);
+
+        const weekBar = document.getElementById('kpi-week-bar');
+        weekBar.style.width = `${week.percent}%`;
+        weekBar.className = week.reached
+          ? 'h-full rounded-full bg-gradient-to-r from-emerald-500 to-recover transition-all duration-500'
+          : 'h-full rounded-full bg-gradient-to-r from-blaze to-ember transition-all duration-500';
+
+        // 本周一到周日 7 个圆点
+        const today = getTodayStr();
+        const dayNames = ['一', '二', '三', '四', '五', '六', '日'];
+        const dotsEl = document.getElementById('kpi-week-dots');
+        dotsEl.innerHTML = week.weekDates.map((d, i) => {
+          const done = week.doneDaysSet.has(d);
+          const isToday = d === today;
+          const cls = done
+            ? 'bg-blaze text-white border-blaze/60 shadow-sm shadow-blaze/30'
+            : isToday
+              ? 'bg-white/[0.08] text-white border-white/30'
+              : 'bg-white/[0.04] text-gray-500 border-white/[0.06]';
+          return `<span class="w-6 h-6 rounded-lg border text-[10px] font-semibold flex items-center justify-center ${cls}">${dayNames[i]}</span>`;
+        }).join('');
+
+        // 2. 自然年热力图
+        renderHeatmap();
+
+        // 3. 历史时间轴
+        renderTimeline();
+      }
+
+      function renderHeatmap() {
+        const year = state.heatmapYear;
+        document.getElementById('heatmap-year-label').textContent = year;
+
+        const logsMap = getLogsByDateMap();
+        const jan1 = new Date(year, 0, 1);
+        const dec31 = new Date(year, 11, 31);
+        const startPad = getMondayIndex(jan1); // 0..6
+        const today = getTodayStr();
+
+        const cellsHtml = [];
+        // 1月1日前空白占位格
+        for (let i = 0; i < startPad; i++) {
+          cellsHtml.push(`<div class="heatmap-cell bg-transparent pointer-events-none"></div>`);
+        }
+
+        const monthColPositions = new Array(12).fill(null);
+        let activeDaysInYear = 0;
+        let todayColIndex = null;
+
+        let cursor = new Date(jan1);
+        let dayIdx = 0;
+        while (cursor <= dec31) {
+          const dateStr = formatLocalDate(cursor);
+          const colIdx = Math.floor((startPad + dayIdx) / 7);
+          const m = cursor.getMonth();
+          if (monthColPositions[m] === null) {
+            monthColPositions[m] = colIdx;
+          }
+
+          const dayLogs = logsMap.get(dateStr) || [];
+          const lv = getDayMaxIntensityLevel(dayLogs);
+          if (lv > 0) activeDaysInYear++;
+
+          const isToday = dateStr === today;
+          if (isToday) todayColIndex = colIdx;
+
+          const todayRing = isToday ? 'ring-1 ring-white/90 ring-offset-1 ring-offset-surface' : '';
+          const titleText = dayLogs.length
+            ? `${dateStr}：${dayLogs.length}次运动，最高${APP_CONFIG.intensityMeta[Object.keys(APP_CONFIG.intensityMeta)[lv - 1]]?.label || ''}`
+            : `${dateStr}：无运动记录`;
+
+          cellsHtml.push(
+            `<button type="button" data-date="${dateStr}" title="${escapeHtml(titleText)}" aria-label="${escapeHtml(titleText)}" class="heatmap-cell heat-lv-${lv} ${todayRing} cursor-pointer focus:outline-none"></button>`
+          );
+
+          cursor.setDate(cursor.getDate() + 1);
+          dayIdx++;
+        }
+
+        document.getElementById('heatmap-year-summary').textContent = `${year} 年累计打卡 ${activeDaysInYear} 天 · 点击格子查看详情`;
+
+        const gridEl = document.getElementById('heatmap-grid');
+        gridEl.innerHTML = cellsHtml.join('');
+
+        // 月份标签定位（每列宽 13px + gap 3px = 16px）
+        const monthsEl = document.getElementById('heatmap-months');
+        const totalCols = Math.ceil((startPad + dayIdx) / 7);
+        monthsEl.style.width = `${totalCols * 16}px`;
+        monthsEl.innerHTML = monthColPositions.map((col, mIdx) => {
+          if (col === null) return '';
+          return `<span class="absolute top-0 whitespace-nowrap" style="left: ${col * 16}px;">${mIdx + 1}月</span>`;
+        }).join('');
+
+        // 当查看当前自然年时，自动滚动定位到今天所在区域
+        const scrollEl = document.getElementById('heatmap-scroll-container');
+        requestAnimationFrame(() => {
+          if (todayColIndex !== null) {
+            const targetScroll = Math.max(0, todayColIndex * 16 - scrollEl.clientWidth + 60);
+            scrollEl.scrollLeft = targetScroll;
+          } else {
+            scrollEl.scrollLeft = 0;
+          }
+        });
+      }
+
+      function renderTimeline() {
+        // 筛选胶囊栏
+        const filterBar = document.getElementById('timeline-filter-bar');
+        const allCats = [{ id: 'all', name: '全部', color: APP_CONFIG.theme.primary }, ...state.data.categories];
+        filterBar.innerHTML = allCats.map(cat => {
+          const active = state.timelineFilter === cat.id;
+          const cls = active
+            ? 'bg-blaze text-white border-blaze shadow-sm shadow-blaze/30'
+            : 'bg-surface text-gray-300 border-white/[0.08] hover:bg-white/[0.07]';
+          const dot = cat.id === 'all'
+            ? ''
+            : `<span class="w-2 h-2 rounded-full shrink-0" style="background-color:${active ? '#FFFFFF' : cat.color};"></span>`;
+          return `<button type="button" data-filter-cat="${escapeHtml(cat.id)}" class="min-h-[36px] px-3.5 rounded-full border text-xs font-medium whitespace-nowrap flex items-center gap-1.5 transition active:scale-95 ${cls}">${dot}${escapeHtml(cat.name)}</button>`;
+        }).join('');
+
+        document.getElementById('timeline-clear-filter').classList.toggle('hidden-view', state.timelineFilter === 'all');
+
+        // 过滤并按时间倒序展示
+        const sorted = getSortedLogs();
+        const filtered = state.timelineFilter === 'all'
+          ? sorted
+          : sorted.filter(l => l.categoryId === state.timelineFilter);
+
+        document.getElementById('timeline-count-badge').textContent = `(${filtered.length})`;
+
+        const listEl = document.getElementById('timeline-list');
+        const loadMoreBtn = document.getElementById('timeline-load-more');
+
+        if (filtered.length === 0) {
+          listEl.innerHTML = `
+            <div class="tech-card rounded-2xl p-8 text-center space-y-2">
+              <div class="w-11 h-11 rounded-2xl bg-white/[0.05] mx-auto flex items-center justify-center text-gray-500">
+                <i data-lucide="calendar-x-2" class="w-5 h-5"></i>
+              </div>
+              <p class="text-xs font-medium text-gray-300">${state.timelineFilter === 'all' ? '还没有运动记录' : '该分类下暂无记录'}</p>
+              <p class="text-[11px] text-gray-500">点击右下角「+」15 秒完成今日打卡</p>
+            </div>`;
+          loadMoreBtn.classList.add('hidden-view');
+          return;
+        }
+
+        const visible = filtered.slice(0, state.timelineVisibleCount);
+        listEl.innerHTML = visible.map(log => renderLogCardHtml(log)).join('');
+
+        if (filtered.length > state.timelineVisibleCount) {
+          loadMoreBtn.classList.remove('hidden-view');
+          loadMoreBtn.textContent = `加载更多（剩余 ${filtered.length - state.timelineVisibleCount} 条）`;
+        } else {
+          loadMoreBtn.classList.add('hidden-view');
+        }
+      }
+
+      function renderLogCardHtml(log) {
+        const cat = getCategoryById(log.categoryId);
+        const intMeta = APP_CONFIG.intensityMeta[log.intensity] || APP_CONFIG.intensityMeta.medium;
+        const recClass = getScoreTextClass(log.recovery);
+        const noteHtml = log.note
+          ? `<p class="mt-2 text-xs text-gray-400 leading-relaxed line-clamp-2">${escapeHtml(log.note)}</p>`
+          : '';
+
+        return `
+          <article class="tech-card rounded-2xl p-3.5 relative overflow-hidden">
+            <div class="absolute left-0 top-3 bottom-3 w-1 rounded-r-full" style="background-color: ${cat.color};"></div>
+            <div class="pl-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-sm font-bold text-white">${escapeHtml(cat.name)}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border ${intMeta.badgeClass}">${intMeta.label}</span>
+                  </div>
+                  <div class="text-[11px] text-gray-400 font-mono mt-0.5">${formatShortDateCN(log.date)} · ${log.date}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-lg font-extrabold font-mono text-white leading-none">${log.duration}<span class="text-[11px] font-normal text-gray-400 ml-0.5">分</span></div>
+                </div>
+              </div>
+
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+                  <span class="px-2 py-0.5 rounded-lg bg-white/[0.05] text-sky-300 font-mono">精力 ${log.energy}/5</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-white/[0.05] ${recClass} font-mono">恢复 ${log.recovery}/5</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-white/[0.05] text-gray-300">${escapeHtml(log.feeling)}</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-action="edit-log" data-id="${escapeHtml(log.id)}" aria-label="编辑" class="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] active:scale-95 flex items-center justify-center text-gray-400 hover:text-white transition">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" data-action="delete-log" data-id="${escapeHtml(log.id)}" aria-label="删除" class="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-red-500/20 active:scale-95 flex items-center justify-center text-gray-400 hover:text-red-400 transition">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+              ${noteHtml}
+            </div>
+          </article>
+        `;
+      }
+
+      /* ---------------- TAB 2: 统计复盘渲染 ---------------- */
+      function renderReview() {
+        // 维度切换按钮样式
+        document.querySelectorAll('.review-mode-btn').forEach(btn => {
+          const active = btn.dataset.reviewMode === state.reviewMode;
+          btn.className = active
+            ? 'review-mode-btn min-h-[40px] rounded-xl text-xs font-bold transition bg-blaze text-white shadow-md shadow-blaze/25'
+            : 'review-mode-btn min-h-[40px] rounded-xl text-xs font-semibold transition text-gray-400 hover:text-gray-200';
+        });
+
+        const rev = computeReviewData();
+
+        // 是否处于当前周期（用于显示“回到当前周期”快捷链接）
+        const now = new Date();
+        const isCurrent =
+          (state.reviewMode === 'month' && state.reviewYear === now.getFullYear() && state.reviewMonth === now.getMonth() + 1) ||
+          (state.reviewMode === 'quarter' && state.reviewYear === now.getFullYear() && state.reviewQuarter === Math.floor(now.getMonth() / 3) + 1) ||
+          (state.reviewMode === 'year' && state.reviewYear === now.getFullYear());
+
+        document.getElementById('review-period-label').textContent = rev.periodLabel;
+        document.getElementById('review-jump-current').classList.toggle('hidden-view', isCurrent);
+
+        // 核心汇总卡片
+        document.getElementById('rev-total-count').textContent = rev.totalCount;
+        document.getElementById('rev-total-hours').textContent = rev.totalHours.toFixed(1);
+
+        const topEl = document.getElementById('rev-top-category');
+        const topMeta = document.getElementById('rev-top-category-meta');
+        if (rev.topCategory) {
+          topEl.innerHTML = `<span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color:${rev.topCategory.category.color};"></span>${escapeHtml(rev.topCategory.category.name)}`;
+          topMeta.textContent = `${rev.topCategory.count} 次 · ${rev.topCategory.percent}%`;
+        } else {
+          topEl.textContent = '暂无数据';
+          topMeta.textContent = '';
+        }
+
+        document.getElementById('rev-avg-energy').textContent = rev.avgEnergy !== null ? rev.avgEnergy.toFixed(1) : '--';
+        const recEl = document.getElementById('rev-avg-recovery');
+        recEl.textContent = rev.avgRecovery !== null ? rev.avgRecovery.toFixed(1) : '--';
+        recEl.className = `text-2xl font-extrabold font-mono ${rev.avgRecovery !== null ? getScoreTextClass(rev.avgRecovery) : 'text-gray-500'}`;
+
+        // 复盘小结海报卡
+        document.getElementById('poster-period-tag').textContent = rev.shortTag;
+        document.getElementById('review-summary-text').textContent = rev.summaryText;
+        document.getElementById('poster-mini-count').textContent = `${rev.totalCount}次`;
+        document.getElementById('poster-mini-hours').textContent = `${rev.totalHours}h`;
+        const miniRec = document.getElementById('poster-mini-recovery');
+        miniRec.textContent = rev.avgRecovery !== null ? `${rev.avgRecovery}分` : '--';
+        miniRec.className = rev.avgRecovery !== null ? getScoreTextClass(rev.avgRecovery) : 'text-gray-500';
+
+        document.getElementById('trend-granularity-badge').textContent = rev.granularityText;
+
+        // 渲染两个 Chart.js 图表
+        renderDonutChart(rev);
+        renderDualTrendChart(rev);
+      }
+
+      function renderDonutChart(rev) {
+        const emptyEl = document.getElementById('donut-empty');
+        const wrapEl = document.getElementById('donut-wrap');
+
+        if (state.charts.donut) {
+          state.charts.donut.destroy();
+          state.charts.donut = null;
+        }
+
+        if (rev.totalCount === 0 || !window.Chart) {
+          emptyEl.classList.remove('hidden-view');
+          wrapEl.classList.add('hidden-view');
+          return;
+        }
+
+        emptyEl.classList.add('hidden-view');
+        wrapEl.classList.remove('hidden-view');
+        document.getElementById('donut-center-value').textContent = rev.totalCount;
+
+        const ctx = document.getElementById('chart-category-donut').getContext('2d');
+        state.charts.donut = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels: rev.categoryStats.map(s => s.category.name),
+            datasets: [{
+              data: rev.categoryStats.map(s => s.count),
+              backgroundColor: rev.categoryStats.map(s => s.category.color),
+              borderColor: '#14181F',
+              borderWidth: 3,
+              hoverOffset: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: '#1C222D',
+                titleColor: '#F9FAFB',
+                bodyColor: '#D1D5DB',
+                borderColor: 'rgba(255,255,255,0.1)',
+                borderWidth: 1,
+                padding: 10,
+                callbacks: {
+                  label: (c) => {
+                    const item = rev.categoryStats[c.dataIndex];
+                    return ` ${item.category.name}: ${item.count} 次 (${item.percent}% · ${item.minutes}分)`;
+                  }
+                }
+              }
+            }
+          }
+        });
+
+        // 自定义图例
+        document.getElementById('donut-legend').innerHTML = rev.categoryStats.map(item => `
+          <div class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-white/[0.03] border border-white/[0.05]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${item.category.color};"></span>
+              <span class="text-xs text-gray-200 truncate">${escapeHtml(item.category.name)}</span>
+            </div>
+            <span class="text-[11px] font-mono text-gray-400 shrink-0 ml-1">${item.count}次 · ${item.percent}%</span>
+          </div>
+        `).join('');
+      }
+
+      function renderDualTrendChart(rev) {
+        const emptyEl = document.getElementById('trend-empty');
+        const wrapEl = document.getElementById('trend-wrap');
+
+        if (state.charts.trend) {
+          state.charts.trend.destroy();
+          state.charts.trend = null;
+        }
+
+        if (rev.totalCount === 0 || !window.Chart) {
+          emptyEl.classList.remove('hidden-view');
+          wrapEl.classList.add('hidden-view');
+          return;
+        }
+
+        emptyEl.classList.add('hidden-view');
+        wrapEl.classList.remove('hidden-view');
+
+        const { labels, durations, recoveries, energies, tooltipRanges } = rev.buckets;
+        const ctx = document.getElementById('chart-dual-trend').getContext('2d');
+
+        state.charts.trend = new Chart(ctx, {
+          data: {
+            labels,
+            datasets: [
+              {
+                type: 'bar',
+                label: '运动时长(分)',
+                data: durations,
+                yAxisID: 'yDuration',
+                backgroundColor: 'rgba(255, 94, 26, 0.36)',
+                borderColor: APP_CONFIG.theme.primary,
+                borderWidth: 1,
+                borderRadius: 4,
+                maxBarThickness: 18,
+                order: 3
+              },
+              {
+                type: 'line',
+                label: '肌肉恢复度',
+                data: recoveries,
+                yAxisID: 'yScore',
+                borderColor: APP_CONFIG.theme.recoveryGood,
+                backgroundColor: APP_CONFIG.theme.recoveryGood,
+                borderWidth: 2.5,
+                tension: 0.35,
+                spanGaps: true,
+                pointRadius: 3.5,
+                pointHoverRadius: 5,
+                pointBorderColor: '#0B0D10',
+                pointBorderWidth: 1.5,
+                order: 1
+              },
+              {
+                type: 'line',
+                label: '精力状态',
+                data: energies,
+                yAxisID: 'yScore',
+                borderColor: APP_CONFIG.theme.energyLine,
+                backgroundColor: APP_CONFIG.theme.energyLine,
+                borderWidth: 2,
+                borderDash: [4, 3],
+                tension: 0.35,
+                spanGaps: true,
+                pointRadius: 2.8,
+                pointHoverRadius: 5,
+                pointBorderColor: '#0B0D10',
+                pointBorderWidth: 1.5,
+                order: 2
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                display: true,
+                position: 'top',
+                align: 'end',
+                labels: {
+                  color: '#9CA3AF',
+                  boxWidth: 10,
+                  boxHeight: 10,
+                  usePointStyle: true,
+                  font: { size: 11 }
+                }
+              },
+              tooltip: {
+                backgroundColor: '#1C222D',
+                titleColor: '#F9FAFB',
+                bodyColor: '#E5E7EB',
+                borderColor: 'rgba(255,255,255,0.1)',
+                borderWidth: 1,
+                padding: 10,
+                callbacks: {
+                  title: (items) => {
+                    const idx = items[0]?.dataIndex ?? 0;
+                    return tooltipRanges[idx] || labels[idx];
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: {
+                  color: '#6B7280',
+                  font: { size: 10 },
+                  maxTicksLimit: state.reviewMode === 'month' ? 8 : 13
+                }
+              },
+              yDuration: {
+                type: 'linear',
+                position: 'left',
+                beginAtZero: true,
+                grid: { color: 'rgba(255,255,255,0.05)' },
+                ticks: {
+                  color: '#FB923C',
+                  font: { size: 10 },
+                  maxTicksLimit: 5
+                }
+              },
+              yScore: {
+                type: 'linear',
+                position: 'right',
+                min: 1,
+                max: 5,
+                grid: { drawOnChartArea: false },
+                ticks: {
+                  stepSize: 1,
+                  color: '#4ADE80',
+                  font: { size: 10 }
+                }
+              }
+            }
+          }
+        });
+      }
+
+      /* ---------------- TAB 3: 数据管理渲染 ---------------- */
+      function renderDataTab() {
+        document.getElementById('data-total-logs').textContent = state.data.logs.length;
+        const rawLen = new Blob([JSON.stringify(state.data)]).size;
+        const kb = (rawLen / 1024).toFixed(1);
+        document.getElementById('data-storage-size').textContent = `占用空间约 ${kb} KB · 自动持久化保存`;
+        document.getElementById('goal-value-display').textContent = state.data.settings.weeklyTargetDays;
+
+        const catListEl = document.getElementById('data-categories-list');
+        catListEl.innerHTML = state.data.categories.map(cat => {
+          const delBtn = cat.isDefault
+            ? `<span class="text-[10px] text-gray-500 ml-1 pr-1">默认</span>`
+            : `<button type="button" data-action="delete-cat" data-cat-id="${escapeHtml(cat.id)}" aria-label="删除分类" class="ml-0.5 -mr-1 w-8 h-8 rounded-full hover:bg-red-500/25 active:bg-red-500/35 text-gray-400 hover:text-red-400 flex items-center justify-center text-base leading-none">×</button>`;
+          return `
+            <span class="inline-flex items-center gap-1.5 min-h-[38px] pl-3 pr-2 py-1 rounded-full bg-obsidian border border-white/[0.08] text-xs text-gray-200">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${cat.color};"></span>
+              ${escapeHtml(cat.name)}
+              ${delBtn}
+            </span>`;
+        }).join('');
+      }
+
+      /* =======================================================
+       * 6. 15 秒快速记录抽屉逻辑
+       * ======================================================= */
+      function openLogDrawer({ log = null, prefillDate = null } = {}) {
+        const isEdit = Boolean(log);
+        document.getElementById('drawer-title').textContent = isEdit ? '编辑运动记录' : '快速记录运动';
+        document.getElementById('form-submit-label').textContent = isEdit ? '保存修改' : '完成打卡';
+        document.getElementById('form-log-id').value = isEdit ? log.id : '';
+
+        // 仅新建且已有历史记录时显示“复制上次”
+        const copyBtn = document.getElementById('btn-copy-last');
+        copyBtn.classList.toggle('hidden-view', isEdit || state.data.logs.length === 0);
+
+        document.getElementById('inline-custom-cat-box').classList.add('hidden-view');
+        document.getElementById('inline-custom-cat-input').value = '';
+
+        if (isEdit) {
+          document.getElementById('form-date').value = log.date;
+          state.formCategoryId = log.categoryId;
+          document.getElementById('form-duration').value = log.duration;
+          state.formIntensity = log.intensity;
+          setScoreInput('energy', log.energy);
+          setScoreInput('recovery', log.recovery);
+          state.formFeeling = log.feeling;
+          state.formFeelingManual = true;
+          document.getElementById('form-note').value = log.note || '';
+        } else {
+          document.getElementById('form-date').value = prefillDate || getTodayStr();
+          state.formCategoryId = state.data.categories[0]?.id || 'strength';
+          document.getElementById('form-duration').value = 45;
+          state.formIntensity = 'medium';
+          setScoreInput('energy', 4);
+          setScoreInput('recovery', 4);
+          state.formFeelingManual = false;
+          autoSuggestFeeling();
+          document.getElementById('form-note').value = '';
+        }
+
+        renderFormCategories();
+        renderDurationPresets();
+        renderIntensityButtons();
+        renderFeelingTags();
+        refreshIcons();
+
+        document.getElementById('log-drawer').classList.add('open');
+      }
+
+      function closeLogDrawer() {
+        document.getElementById('log-drawer').classList.remove('open');
+      }
+
+      function renderFormCategories() {
+        const container = document.getElementById('form-category-grid');
+        const catsHtml = state.data.categories.map(cat => {
+          const active = state.formCategoryId === cat.id;
+          const style = active
+            ? `border-color:${cat.color}; background-color:${cat.color}22; color:#FFFFFF;`
+            : `border-color:rgba(255,255,255,0.09); background-color:#0B0D10; color:#D1D5DB;`;
+          return `
+            <button type="button" data-select-cat="${escapeHtml(cat.id)}" style="${style}" class="min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition active:scale-95">
+              <span class="w-2.5 h-2.5 rounded-full" style="background-color:${cat.color};"></span>
+              ${escapeHtml(cat.name)}
+            </button>`;
+        }).join('');
+
+        container.innerHTML = catsHtml + `
+          <button type="button" id="toggle-inline-custom-cat" class="min-h-[40px] px-3.5 rounded-xl border border-dashed border-blaze/50 bg-blaze/10 text-blaze text-xs font-semibold flex items-center gap-1 active:scale-95">
+            + 自定义
+          </button>`;
+      }
+
+      function renderDurationPresets() {
+        const cur = Number(document.getElementById('form-duration').value);
+        document.getElementById('duration-preset-bar').innerHTML = APP_CONFIG.durationPresets.map(min => {
+          const active = cur === min;
+          const cls = active
+            ? 'bg-blaze text-white border-blaze'
+            : 'bg-white/[0.06] text-gray-300 border-white/[0.06]';
+          return `<button type="button" data-preset-dur="${min}" class="px-2 py-1 rounded-lg border text-[11px] font-mono font-semibold transition ${cls}">${min}</button>`;
+        }).join('');
+      }
+
+      function renderIntensityButtons() {
+        document.querySelectorAll('.intensity-btn').forEach(btn => {
+          const val = btn.dataset.intensity;
+          const active = state.formIntensity === val;
+          if (!active) {
+            btn.className = 'intensity-btn min-h-[48px] rounded-xl border border-white/[0.09] bg-obsidian text-gray-400 text-xs font-semibold transition flex flex-col items-center justify-center gap-0.5 active:scale-95';
+          } else if (val === 'low') {
+            btn.className = 'intensity-btn min-h-[48px] rounded-xl border border-orange-500/50 bg-[#6B2D14]/65 text-orange-100 text-xs font-bold transition flex flex-col items-center justify-center gap-0.5';
+          } else if (val === 'medium') {
+            btn.className = 'intensity-btn min-h-[48px] rounded-xl border border-orange-400/70 bg-[#C2410C]/65 text-white text-xs font-bold transition flex flex-col items-center justify-center gap-0.5';
+          } else {
+            btn.className = 'intensity-btn min-h-[48px] rounded-xl border border-blaze bg-blaze text-white text-xs font-bold shadow-md shadow-blaze/30 transition flex flex-col items-center justify-center gap-0.5';
+          }
+        });
+      }
+
+      function setScoreInput(type, val) {
+        const v = Math.max(1, Math.min(5, Number(val) || 3));
+        const slider = document.getElementById(`form-${type}`);
+        slider.value = v;
+
+        const desc = type === 'energy' ? APP_CONFIG.energyDescriptions[v] : APP_CONFIG.recoveryDescriptions[v];
+        const labelEl = document.getElementById(`${type}-label`);
+        labelEl.textContent = `${v} 分 · ${desc}`;
+
+        const color = type === 'recovery'
+          ? getScoreColor(v)
+          : (v >= 4 ? '#38BDF8' : v === 3 ? '#F59E0B' : '#EF4444');
+        slider.style.setProperty('--slider-color', color);
+        labelEl.style.color = color;
+
+        const pillsEl = document.getElementById(`${type}-pills`);
+        pillsEl.innerHTML = [1, 2, 3, 4, 5].map(num => {
+          const active = num === v;
+          const style = active
+            ? `background-color:${color}28; border-color:${color}; color:${color};`
+            : `background-color:#14181F; border-color:rgba(255,255,255,0.07); color:#9CA3AF;`;
+          return `<button type="button" data-score-type="${type}" data-score-val="${num}" style="${style}" class="min-h-[38px] rounded-xl border text-xs font-mono font-bold transition active:scale-95">${num}</button>`;
+        }).join('');
+      }
+
+      function autoSuggestFeeling() {
+        if (state.formFeelingManual) return;
+        const e = Number(document.getElementById('form-energy').value);
+        const r = Number(document.getElementById('form-recovery').value);
+        const avg = (e + r) / 2;
+        if (avg >= 4.2) state.formFeeling = '状态爆棚';
+        else if (avg >= 3.0) state.formFeeling = '中规中矩';
+        else if (avg >= 2.0) state.formFeeling = '略感吃力';
+        else state.formFeeling = '需要休息';
+        renderFeelingTags();
+      }
+
+      function renderFeelingTags() {
+        document.getElementById('feeling-tags-grid').innerHTML = APP_CONFIG.feelingTags.map(tag => {
+          const active = state.formFeeling === tag.label;
+          const cls = active
+            ? 'bg-blaze/20 border-blaze text-white'
+            : 'bg-surface border-white/[0.08] text-gray-400 hover:text-gray-200';
+          return `
+            <button type="button" data-feeling="${escapeHtml(tag.label)}" class="min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 ${cls}">
+              <span>${tag.emoji}</span>
+              <span>${escapeHtml(tag.label)}</span>
+            </button>`;
+        }).join('');
+      }
+
+      function copyLastRecordToForm() {
+        const sorted = getSortedLogs();
+        if (!sorted.length) return;
+        const last = sorted[0];
+        state.formCategoryId = last.categoryId;
+        document.getElementById('form-duration').value = last.duration;
+        state.formIntensity = last.intensity;
+        setScoreInput('energy', last.energy);
+        setScoreInput('recovery', last.recovery);
+        state.formFeeling = last.feeling;
+        state.formFeelingManual = true;
+        document.getElementById('form-note').value = last.note || '';
+
+        renderFormCategories();
+        renderDurationPresets();
+        renderIntensityButtons();
+        renderFeelingTags();
+        showToast('已一键填入最近一次训练参数', 'success');
+      }
+
+      /* =======================================================
+       * 7. 热力图当日详情弹窗 & 确认弹窗
+       * ======================================================= */
+      function openDayDetailModal(dateStr) {
+        state.activeDayModalDate = dateStr;
+        const dayLogs = state.data.logs
+          .filter(l => l.date === dateStr)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        document.getElementById('day-modal-date').textContent = `${formatShortDateCN(dateStr)}（${dateStr}）`;
+        const totalMin = dayLogs.reduce((s, l) => s + l.duration, 0);
+        document.getElementById('day-modal-meta').textContent = dayLogs.length
+          ? `共 ${dayLogs.length} 次运动 · 累计 ${totalMin} 分钟`
+          : '这一天还没有运动记录';
+
+        const listEl = document.getElementById('day-modal-list');
+        if (dayLogs.length === 0) {
+          listEl.innerHTML = `<div class="py-8 text-center text-xs text-gray-500">休息也是训练的一部分，或点击下方按钮补记。</div>`;
+        } else {
+          listEl.innerHTML = dayLogs.map(log => renderLogCardHtml(log)).join('');
+        }
+
+        refreshIcons();
+        document.getElementById('day-detail-modal').classList.add('open');
+      }
+
+      function closeDayDetailModal() {
+        document.getElementById('day-detail-modal').classList.remove('open');
+        state.activeDayModalDate = null;
+      }
+
+      function openConfirmModal(title, message, onConfirm) {
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+        state.confirmCallback = onConfirm;
+        document.getElementById('confirm-modal').classList.add('open');
+      }
+
+      function closeConfirmModal() {
+        document.getElementById('confirm-modal').classList.remove('open');
+        state.confirmCallback = null;
+      }
+
+      /* =======================================================
+       * 8. 原生 Canvas 高清复盘分享图导出（零额外 CDN 依赖）
+       * ======================================================= */
+      function exportReviewPosterPNG() {
+        const rev = computeReviewData();
+        const canvas = document.createElement('canvas');
+        const W = 1080;
+        const H = 1350;
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+
+        // 1. 深色运动科技渐变背景
+        const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+        bgGrad.addColorStop(0, '#12161E');
+        bgGrad.addColorStop(0.55, '#0B0D10');
+        bgGrad.addColorStop(1, '#10151C');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // 右上角活力橙光晕
+        const glow1 = ctx.createRadialGradient(W * 0.92, H * 0.08, 20, W * 0.92, H * 0.08, 560);
+        glow1.addColorStop(0, 'rgba(255, 94, 26, 0.34)');
+        glow1.addColorStop(1, 'rgba(255, 94, 26, 0)');
+        ctx.fillStyle = glow1;
+        ctx.fillRect(0, 0, W, H);
+
+        // 左下角荧光绿恢复光晕
+        const glow2 = ctx.createRadialGradient(W * 0.12, H * 0.92, 20, W * 0.12, H * 0.92, 480);
+        glow2.addColorStop(0, 'rgba(74, 222, 128, 0.18)');
+        glow2.addColorStop(1, 'rgba(74, 222, 128, 0)');
+        ctx.fillStyle = glow2;
+        ctx.fillRect(0, 0, W, H);
+
+        // 辅助函数：圆角矩形
+        function roundRect(x, y, w, h, r) {
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + w, y, x + w, y + h, r);
+          ctx.arcTo(x + w, y + h, x, y + h, r);
+          ctx.arcTo(x, y + h, x, y, r);
+          ctx.arcTo(x, y, x + w, y, r);
+          ctx.closePath();
+        }
+
+        // 外边框
+        roundRect(44, 44, W - 88, H - 88, 44);
+        ctx.strokeStyle = 'rgba(255, 94, 26, 0.30)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        const fontSans = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const fontMono = '"SF Mono", Menlo, Consolas, monospace';
+
+        // 顶部品牌标识
+        ctx.fillStyle = '#FF5E1A';
+        ctx.font = `700 28px ${fontMono}`;
+        ctx.fillText('PULSELOG // WORKOUT REVIEW', 96, 130);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `800 64px ${fontSans}`;
+        ctx.fillText(rev.periodLabel, 96, 215);
+
+        ctx.fillStyle = '#9CA3AF';
+        ctx.font = `500 28px ${fontSans}`;
+        ctx.fillText('个人运动与体感恢复复盘报告', 96, 265);
+
+        // 2x2 核心数据网格
+        const cards = [
+          { label: '总运动次数', value: `${rev.totalCount}`, unit: '次', color: '#FFFFFF' },
+          { label: '累计训练时长', value: `${rev.totalHours.toFixed(1)}`, unit: '小时', color: '#FF7A00' },
+          { label: '平均精力状态', value: rev.avgEnergy !== null ? rev.avgEnergy.toFixed(1) : '--', unit: '/ 5', color: '#38BDF8' },
+          { label: '平均肌肉恢复', value: rev.avgRecovery !== null ? rev.avgRecovery.toFixed(1) : '--', unit: '/ 5', color: rev.avgRecovery !== null ? getScoreColor(rev.avgRecovery) : '#9CA3AF' }
+        ];
+
+        const cardW = 428;
+        const cardH = 196;
+        const gap = 32;
+        cards.forEach((c, idx) => {
+          const col = idx % 2;
+          const row = Math.floor(idx / 2);
+          const x = 96 + col * (cardW + gap);
+          const y = 320 + row * (cardH + gap);
+
+          roundRect(x, y, cardW, cardH, 28);
+          ctx.fillStyle = 'rgba(22, 27, 35, 0.92)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#9CA3AF';
+          ctx.font = `600 26px ${fontSans}`;
+          ctx.fillText(c.label, x + 34, y + 58);
+
+          ctx.fillStyle = c.color;
+          ctx.font = `800 72px ${fontMono}`;
+          ctx.fillText(c.value, x + 34, y + 148);
+
+          const valW = ctx.measureText(c.value).width;
+          ctx.fillStyle = '#6B7280';
+          ctx.font = `600 26px ${fontSans}`;
+          ctx.fillText(c.unit, x + 46 + valW, y + 144);
+        });
+
+        // 分类构成条形占比
+        const barY = 790;
+        ctx.fillStyle = '#D1D5DB';
+        ctx.font = `700 28px ${fontSans}`;
+        ctx.fillText('运动项目构成', 96, barY);
+
+        if (rev.categoryStats.length > 0) {
+          const barTotalW = W - 192;
+          let curX = 96;
+          ctx.save();
+          roundRect(96, barY + 26, barTotalW, 24, 12);
+          ctx.clip();
+          rev.categoryStats.forEach(st => {
+            const segW = Math.max(8, (st.count / rev.totalCount) * barTotalW);
+            ctx.fillStyle = st.category.color;
+            ctx.fillRect(curX, barY + 26, segW, 24);
+            curX += segW;
+          });
+          ctx.restore();
+
+          // 前 3 项标签
+          let tagX = 96;
+          rev.categoryStats.slice(0, 3).forEach(st => {
+            ctx.fillStyle = st.category.color;
+            ctx.beginPath();
+            ctx.arc(tagX + 8, barY + 84, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#E5E7EB';
+            ctx.font = `600 24px ${fontSans}`;
+            const label = `${st.category.name} ${st.percent}%`;
+            ctx.fillText(label, tagX + 24, barY + 93);
+            tagX += ctx.measureText(label).width + 58;
+          });
+        } else {
+          ctx.fillStyle = '#6B7280';
+          ctx.font = `500 26px ${fontSans}`;
+          ctx.fillText('本周期暂无运动记录', 96, barY + 60);
+        }
+
+        // 复盘小结框（自动换行）
+        const boxY = 930;
+        roundRect(96, boxY, W - 192, 240, 28);
+        ctx.fillStyle = 'rgba(255, 94, 26, 0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 94, 26, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#F3F4F6';
+        ctx.font = `600 32px ${fontSans}`;
+        drawWrappedText(ctx, rev.summaryText, 134, boxY + 66, W - 268, 52);
+
+        // 页脚
+        ctx.fillStyle = '#6B7280';
+        ctx.font = `500 24px ${fontMono}`;
+        ctx.fillText(`GENERATED ON ${getTodayStr()}`, 96, H - 94);
+        ctx.fillStyle = '#FF5E1A';
+        ctx.textAlign = 'right';
+        ctx.fillText('KEEP MOVING · STAY RECOVERED', W - 96, H - 94);
+
+        const dataUrl = canvas.toDataURL('image/png');
+        const img = document.getElementById('poster-preview-img');
+        img.src = dataUrl;
+        const dl = document.getElementById('poster-download-link');
+        dl.href = dataUrl;
+        dl.download = `pulselog-review-${rev.shortTag.replace(/\s+/g, '-')}.png`;
+
+        document.getElementById('poster-modal').classList.add('open');
+      }
+
+      function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
+        // 保持数字/英文词组与紧跟标点不被拆分换行
+        const tokens = text.match(/[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)?|./g) || [];
+        const noLineStart = /^[，。！？、）】》」.,!?;:]/;
+        let line = '';
+        let curY = y;
+        for (const token of tokens) {
+          const testLine = line + token;
+          if (ctx.measureText(testLine).width > maxWidth && line && !noLineStart.test(token)) {
+            ctx.fillText(line.trimEnd(), x, curY);
+            line = token.trimStart();
+            curY += lineHeight;
+          } else {
+            line = testLine;
+          }
+        }
+        if (line) ctx.fillText(line.trimEnd(), x, curY);
+      }
+
+      /* =======================================================
+       * 9. 数据导入导出、CSV 与 90 天演示数据生成器
+       * ======================================================= */
+      function exportJSON() {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          app: APP_CONFIG.appName,
+          ...state.data
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const stamp = getTodayStr().replace(/-/g, '');
+        triggerDownload(blob, `pulselog-backup-${stamp}.json`);
+        showToast('已导出 JSON 备份文件', 'success');
+      }
+
+      function exportCSV() {
+        if (state.data.logs.length === 0) {
+          showToast('当前没有可导出的记录', 'info');
+          return;
+        }
+        const headers = ['日期', '运动类型', '时长(分钟)', '训练强度', '精力评分(1-5)', '恢复评分(1-5)', '综合体感', '备注'];
+        const rows = getSortedLogs().map(l => {
+          const cat = getCategoryById(l.categoryId);
+          const intLabel = APP_CONFIG.intensityMeta[l.intensity]?.label || l.intensity;
+          return [l.date, cat.name, l.duration, intLabel, l.energy, l.recovery, l.feeling, l.note || ''];
+        });
+
+        const escapeCsv = (val) => {
+          const s = String(val ?? '');
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+
+        const csvContent = '\uFEFF' + [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+        const stamp = getTodayStr().replace(/-/g, '');
+        triggerDownload(blob, `pulselog-workouts-${stamp}.csv`);
+        showToast('已导出 Excel 兼容 CSV 表格', 'success');
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function handleImportFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            const logs = Array.isArray(parsed.logs) ? parsed.logs.map(normalizeLog).filter(Boolean) : null;
+            if (!logs) throw new Error('格式不正确，缺少 logs 数组');
+            const customCats = Array.isArray(parsed.categories) ? parsed.categories.filter(c => c && c.id && c.name && !c.isDefault) : [];
+
+            state.pendingImportData = {
+              logs,
+              categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+              settings: parsed.settings || {}
+            };
+
+            document.getElementById('import-modal-summary').textContent =
+              `检测到 ${logs.length} 条有效运动记录${customCats.length ? `及 ${customCats.length} 个自定义分类` : ''}。请选择导入方式：`;
+            document.getElementById('import-modal').classList.add('open');
+          } catch (err) {
+            showToast(`JSON 解析失败：${err.message}`, 'error');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      function applyImport(mode) {
+        const incoming = state.pendingImportData;
+        if (!incoming) return;
+
+        if (mode === 'replace') {
+          state.data.categories = mergeCategories(APP_CONFIG.defaultCategories, incoming.categories);
+          state.data.logs = incoming.logs;
+          if (incoming.settings?.weeklyTargetDays) {
+            state.data.settings.weeklyTargetDays = Math.min(7, Math.max(1, Number(incoming.settings.weeklyTargetDays)));
+          }
+          showToast(`已覆盖恢复 ${incoming.logs.length} 条记录`, 'success');
+        } else {
+          state.data.categories = mergeCategories(state.data.categories, incoming.categories);
+          const existingIds = new Set(state.data.logs.map(l => l.id));
+          let added = 0;
+          incoming.logs.forEach(l => {
+            if (!existingIds.has(l.id)) {
+              state.data.logs.push(l);
+              existingIds.add(l.id);
+              added++;
+            }
+          });
+          showToast(`合并完成：新增 ${added} 条，去重跳过 ${incoming.logs.length - added} 条`, 'success');
+        }
+
+        state.pendingImportData = null;
+        document.getElementById('import-modal').classList.remove('open');
+        saveStore();
+        renderAll();
+      }
+
+      function generateDemoData() {
+        const executeGen = () => {
+          // 确保添加一个自定义分类示例「HIIT燃脂」
+          let hiitCat = state.data.categories.find(c => c.name === 'HIIT燃脂');
+          if (!hiitCat) {
+            hiitCat = { id: 'cat_demo_hiit', name: 'HIIT燃脂', color: '#EC4899', icon: 'tag', isDefault: false };
+            state.data.categories.push(hiitCat);
+          }
+
+          const today = getTodayStr();
+          const demoLogs = [];
+          const pool = [
+            { cat: 'strength', dur: [45, 60, 75], notes: ['推举+卧推容量提升', '深蹲状态不错', '背部划船泵感拉满', '核心+上肢分化'] },
+            { cat: 'running',  dur: [30, 40, 55], notes: ['夜跑 5km 有氧配速', '间歇跑 400m×6', '轻松慢跑排酸', '周末 10km 节奏跑'] },
+            { cat: 'cycling',  dur: [45, 60, 90], notes: ['河滨绿道骑行', '室内动感单车燃脂', '爬坡耐力训练'] },
+            { cat: 'sports',   dur: [60, 75, 90], notes: ['羽毛球双打畅快出汗', '篮球全场对抗', '网球底线拉球'] },
+            { cat: 'swimming', dur: [35, 45, 50], notes: ['自由泳 1200m', '蛙泳放松游'] },
+            { cat: hiitCat.id, dur: [20, 25, 30], notes: ['高强度波比跳循环', '午休快速燃脂 Tabata'] }
+          ];
+
+          // 制造连贯且富有洞察力的近 90 天训练分布（含连续高强度后的恢复回落曲线 & 同日双练）
+          let consecutiveHard = 0;
+          for (let offset = 89; offset >= 0; offset--) {
+            const dateStr = addDays(today, -offset);
+            // 保证近 4 天内形成清晰连续打卡（含今天）
+            const forceActive = offset <= 3;
+            // 周末和工作日约 60% 概率训练，避免完全随机
+            const seed = (offset * 37 + 13) % 10;
+            const shouldTrain = forceActive || seed < 6;
+
+            if (!shouldTrain) {
+              consecutiveHard = 0;
+              continue;
+            }
+
+            const sessionsToday = (offset === 6 || offset === 28 || offset === 55) ? 2 : 1;
+            for (let s = 0; s < sessionsToday; s++) {
+              const pick = pool[(offset + s * 2) % pool.length];
+              const duration = pick.dur[(offset + s) % pick.dur.length];
+              const intensity = s === 1
+                ? 'low'
+                : (offset % 5 === 0 || offset === 2 ? 'high' : offset % 3 === 0 ? 'low' : 'medium');
+
+              if (intensity === 'high') consecutiveHard++;
+              else if (intensity === 'low') consecutiveHard = Math.max(0, consecutiveHard - 1);
+
+              // 模拟“练得猛时恢复度下滑”的真实双轴曲线
+              let recovery = 4;
+              let energy = 4;
+              if (consecutiveHard >= 2 || (intensity === 'high' && offset % 7 === 0)) {
+                recovery = 2;
+                energy = 3;
+              } else if (intensity === 'high') {
+                recovery = 3;
+                energy = 4;
+              } else if (intensity === 'low') {
+                recovery = 5;
+                energy = 5;
+              } else {
+                recovery = offset % 4 === 0 ? 5 : 4;
+                energy = offset % 3 === 0 ? 5 : 4;
+              }
+
+              const feeling = recovery >= 4 && energy >= 4
+                ? '状态爆棚'
+                : recovery <= 2
+                  ? '略感吃力'
+                  : '中规中矩';
+
+              demoLogs.push({
+                id: genId('demo'),
+                date: dateStr,
+                categoryId: pick.cat,
+                duration,
+                intensity,
+                energy,
+                recovery,
+                feeling,
+                note: pick.notes[(offset + s) % pick.notes.length],
+                createdAt: Date.now() - offset * 86400000 + s * 3600000,
+                updatedAt: Date.now() - offset * 86400000 + s * 3600000
+              });
+            }
+          }
+
+          state.data.logs = demoLogs;
+          state.heatmapYear = new Date().getFullYear();
+          state.timelineFilter = 'all';
+          state.timelineVisibleCount = 20;
+          saveStore();
+          renderAll();
+          showToast(`已生成近 90 天 ${demoLogs.length} 条演示记录`, 'success');
+        };
+
+        if (state.data.logs.length > 0) {
+          openConfirmModal(
+            '覆盖并生成演示数据',
+            '当前已有运动记录，生成 90 天演示数据将替换现有记录（建议先导出 JSON 备份）。确定继续吗？',
+            executeGen
+          );
+        } else {
+          executeGen();
+        }
+      }
+
+      /* =======================================================
+       * 10. Toast 轻提示 & 单文件 PWA 动态 Manifest / Apple Icon
+       * ======================================================= */
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        // 防止连点时多条 Toast 垂直堆叠遮挡内容
+        container.innerHTML = '';
+        const el = document.createElement('div');
+        const colorCls = type === 'success'
+          ? 'border-recover/40 bg-[#132219] text-recover'
+          : type === 'error'
+            ? 'border-red-500/40 bg-[#241316] text-red-300'
+            : 'border-white/15 bg-elevated text-gray-100';
+        el.className = `px-4 py-2.5 rounded-2xl border text-xs font-semibold shadow-xl backdrop-blur-md transition-all duration-300 opacity-0 -translate-y-2 ${colorCls}`;
+        el.textContent = message;
+        container.appendChild(el);
+        requestAnimationFrame(() => {
+          el.classList.remove('opacity-0', '-translate-y-2');
+        });
+        setTimeout(() => {
+          el.classList.add('opacity-0', '-translate-y-2');
+          setTimeout(() => el.remove(), 300);
+        }, 2200);
+      }
+
+      function setupSingleFilePWA() {
+        try {
+          // 动态绘制 192x192 PNG 图标用于 Apple Touch Icon 与内联 Web Manifest
+          const c = document.createElement('canvas');
+          c.width = 192;
+          c.height = 192;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#0B0D10';
+          ctx.fillRect(0, 0, 192, 192);
+
+          // 橙色脉搏折线
+          ctx.strokeStyle = APP_CONFIG.theme.primary;
+          ctx.lineWidth = 16;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(32, 108);
+          ctx.lineTo(66, 108);
+          ctx.lineTo(84, 56);
+          ctx.lineTo(110, 136);
+          ctx.lineTo(128, 92);
+          ctx.lineTo(160, 92);
+          ctx.stroke();
+
+          ctx.fillStyle = APP_CONFIG.theme.recoveryGood;
+          ctx.beginPath();
+          ctx.arc(160, 92, 10, 0, Math.PI * 2);
+          ctx.fill();
+
+          const iconDataUrl = c.toDataURL('image/png');
+
+          const appleIcon = document.createElement('link');
+          appleIcon.rel = 'apple-touch-icon';
+          appleIcon.href = iconDataUrl;
+          document.head.appendChild(appleIcon);
+
+          const manifest = {
+            name: 'PulseLog 燃动运动日志',
+            short_name: 'PulseLog',
+            start_url: '.',
+            display: 'standalone',
+            background_color: '#0B0D10',
+            theme_color: '#0B0D10',
+            icons: [{ src: iconDataUrl, sizes: '192x192', type: 'image/png', purpose: 'any maskable' }]
+          };
+          const manifestLink = document.createElement('link');
+          manifestLink.rel = 'manifest';
+          manifestLink.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+          document.head.appendChild(manifestLink);
+        } catch (e) {
+          // 忽略低版本浏览器不支持场景
+        }
+      }
+
+      function syncThemeCssVars() {
+        const r = document.documentElement.style;
+        r.setProperty('--accent-primary', APP_CONFIG.theme.primary);
+        r.setProperty('--accent-bright', APP_CONFIG.theme.bright);
+        r.setProperty('--recovery-good', APP_CONFIG.theme.recoveryGood);
+        r.setProperty('--heat-0', APP_CONFIG.theme.heatLevels[0]);
+        r.setProperty('--heat-1', APP_CONFIG.theme.heatLevels[1]);
+        r.setProperty('--heat-2', APP_CONFIG.theme.heatLevels[2]);
+        r.setProperty('--heat-3', APP_CONFIG.theme.heatLevels[3]);
+      }
+
+      /* =======================================================
+       * 11. Tab 切换与事件绑定
+       * ======================================================= */
+      function switchTab(tabName) {
+        state.activeTab = tabName;
+        ['overview', 'review', 'data'].forEach(t => {
+          document.getElementById(`view-${t}`).classList.toggle('hidden-view', t !== tabName);
+        });
+        document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+          const active = btn.dataset.tab === tabName;
+          btn.classList.toggle('text-blaze', active);
+          btn.classList.toggle('text-gray-500', !active);
+        });
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        if (tabName === 'review') {
+          renderReview();
+        } else if (tabName === 'data') {
+          renderDataTab();
+        } else {
+          renderOverview();
+        }
+        refreshIcons();
+      }
+
+      function shiftReviewPeriod(delta) {
+        if (state.reviewMode === 'month') {
+          const dt = new Date(state.reviewYear, state.reviewMonth - 1 + delta, 1);
+          state.reviewYear = dt.getFullYear();
+          state.reviewMonth = dt.getMonth() + 1;
+        } else if (state.reviewMode === 'quarter') {
+          let q = state.reviewQuarter + delta;
+          let y = state.reviewYear;
+          while (q > 4) { q -= 4; y++; }
+          while (q < 1) { q += 4; y--; }
+          state.reviewYear = y;
+          state.reviewQuarter = q;
+        } else {
+          state.reviewYear += delta;
+        }
+        renderReview();
+      }
+
+      function bindEvents() {
+        // 底部导航切换
+        document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // 悬浮 + 按钮 & 顶部快捷按钮 & 空状态引导按钮
+        document.getElementById('fab-add-btn').addEventListener('click', () => openLogDrawer());
+        document.getElementById('header-quick-today-btn').addEventListener('click', () => openLogDrawer());
+        document.getElementById('onboarding-add-btn').addEventListener('click', () => openLogDrawer());
+        document.getElementById('onboarding-demo-btn').addEventListener('click', generateDemoData);
+
+        // 热力图年份切换 & 点击日期格
+        document.getElementById('heatmap-prev-year').addEventListener('click', () => {
+          state.heatmapYear -= 1;
+          renderHeatmap();
+        });
+        document.getElementById('heatmap-next-year').addEventListener('click', () => {
+          state.heatmapYear += 1;
+          renderHeatmap();
+        });
+        document.getElementById('heatmap-grid').addEventListener('click', (e) => {
+          const cell = e.target.closest('[data-date]');
+          if (cell) openDayDetailModal(cell.dataset.date);
+        });
+
+        // 历史时间轴筛选 & 加载更多
+        document.getElementById('timeline-filter-bar').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-filter-cat]');
+          if (!btn) return;
+          state.timelineFilter = btn.dataset.filterCat;
+          state.timelineVisibleCount = 20;
+          renderTimeline();
+          refreshIcons();
+        });
+        document.getElementById('timeline-clear-filter').addEventListener('click', () => {
+          state.timelineFilter = 'all';
+          state.timelineVisibleCount = 20;
+          renderTimeline();
+          refreshIcons();
+        });
+        document.getElementById('timeline-load-more').addEventListener('click', () => {
+          state.timelineVisibleCount += 20;
+          renderTimeline();
+          refreshIcons();
+        });
+
+        // 全局记录卡片编辑 / 删除事件委托（首页时间轴 & 当日详情弹窗共用）
+        document.addEventListener('click', (e) => {
+          const actionBtn = e.target.closest('[data-action]');
+          if (!actionBtn) return;
+          const action = actionBtn.dataset.action;
+
+          if (action === 'edit-log') {
+            const log = state.data.logs.find(l => l.id === actionBtn.dataset.id);
+            if (!log) return;
+            closeDayDetailModal();
+            openLogDrawer({ log });
+          } else if (action === 'delete-log') {
+            const id = actionBtn.dataset.id;
+            const log = state.data.logs.find(l => l.id === id);
+            if (!log) return;
+            const cat = getCategoryById(log.categoryId);
+            openConfirmModal(
+              '删除运动记录',
+              `确定要删除 ${log.date} 的「${cat.name}（${log.duration} 分钟）」吗？删除后无法恢复。`,
+              () => {
+                const reopenDate = state.activeDayModalDate;
+                state.data.logs = state.data.logs.filter(l => l.id !== id);
+                saveStore();
+                renderAll();
+                if (reopenDate) openDayDetailModal(reopenDate);
+                showToast('记录已删除', 'info');
+              }
+            );
+          } else if (action === 'delete-cat') {
+            deleteCustomCategory(actionBtn.dataset.catId);
+          }
+        });
+
+        // 记账抽屉内部事件
+        document.getElementById('drawer-close-btn').addEventListener('click', closeLogDrawer);
+        document.getElementById('log-drawer').addEventListener('click', (e) => {
+          if (e.target.id === 'log-drawer') closeLogDrawer();
+        });
+        document.getElementById('btn-copy-last').addEventListener('click', copyLastRecordToForm);
+
+        document.querySelectorAll('.quick-date-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const today = getTodayStr();
+            document.getElementById('form-date').value = btn.dataset.quickDate === 'yesterday' ? addDays(today, -1) : today;
+          });
+        });
+
+        // 分类点选 & 内联新建自定义分类
+        document.getElementById('form-category-grid').addEventListener('click', (e) => {
+          if (e.target.closest('#toggle-inline-custom-cat')) {
+            const box = document.getElementById('inline-custom-cat-box');
+            box.classList.toggle('hidden-view');
+            if (!box.classList.contains('hidden-view')) {
+              document.getElementById('inline-custom-cat-input').focus();
+            }
+            return;
+          }
+          const btn = e.target.closest('[data-select-cat]');
+          if (btn) {
+            state.formCategoryId = btn.dataset.selectCat;
+            renderFormCategories();
+          }
+        });
+
+        document.getElementById('inline-custom-cat-save').addEventListener('click', () => {
+          const input = document.getElementById('inline-custom-cat-input');
+          const created = addCustomCategory(input.value);
+          if (created) {
+            state.formCategoryId = created.id;
+            input.value = '';
+            document.getElementById('inline-custom-cat-box').classList.add('hidden-view');
+            renderFormCategories();
+            renderTimeline();
+            renderDataTab();
+          }
+        });
+
+        // 时长快捷预设 & +-5 步进
+        document.getElementById('duration-preset-bar').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-preset-dur]');
+          if (!btn) return;
+          document.getElementById('form-duration').value = btn.dataset.presetDur;
+          renderDurationPresets();
+        });
+        document.getElementById('form-duration').addEventListener('input', renderDurationPresets);
+        document.getElementById('dur-minus').addEventListener('click', () => {
+          const el = document.getElementById('form-duration');
+          el.value = Math.max(5, (Number(el.value) || 45) - 5);
+          renderDurationPresets();
+        });
+        document.getElementById('dur-plus').addEventListener('click', () => {
+          const el = document.getElementById('form-duration');
+          el.value = Math.min(600, (Number(el.value) || 45) + 5);
+          renderDurationPresets();
+        });
+
+        // 强度选择
+        document.querySelectorAll('.intensity-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.formIntensity = btn.dataset.intensity;
+            renderIntensityButtons();
+          });
+        });
+
+        // 精力 & 恢复评分（滑块与 1-5 按钮双向同步）
+        ['energy', 'recovery'].forEach(type => {
+          document.getElementById(`form-${type}`).addEventListener('input', (e) => {
+            setScoreInput(type, e.target.value);
+            autoSuggestFeeling();
+          });
+          document.getElementById(`${type}-pills`).addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-score-val]');
+            if (!btn) return;
+            setScoreInput(type, btn.dataset.scoreVal);
+            autoSuggestFeeling();
+          });
+        });
+
+        // 综合体感标签
+        document.getElementById('feeling-tags-grid').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-feeling]');
+          if (!btn) return;
+          state.formFeeling = btn.dataset.feeling;
+          state.formFeelingManual = true;
+          renderFeelingTags();
+        });
+
+        // 表单提交
+        document.getElementById('workout-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('form-log-id').value;
+          const date = document.getElementById('form-date').value;
+          const duration = Math.max(1, Math.min(600, Math.round(Number(document.getElementById('form-duration').value) || 30)));
+          const energy = Number(document.getElementById('form-energy').value);
+          const recovery = Number(document.getElementById('form-recovery').value);
+          const note = document.getElementById('form-note').value.trim();
+
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            showToast('请选择有效日期', 'error');
+            return;
+          }
+
+          if (id) {
+            const target = state.data.logs.find(l => l.id === id);
+            if (target) {
+              Object.assign(target, {
+                date,
+                categoryId: state.formCategoryId,
+                duration,
+                intensity: state.formIntensity,
+                energy,
+                recovery,
+                feeling: state.formFeeling,
+                note,
+                updatedAt: Date.now()
+              });
+            }
+            showToast('已更新运动记录', 'success');
+          } else {
+            state.data.logs.push({
+              id: genId('log'),
+              date,
+              categoryId: state.formCategoryId,
+              duration,
+              intensity: state.formIntensity,
+              energy,
+              recovery,
+              feeling: state.formFeeling,
+              note,
+              createdAt: Date.now(),
+              updatedAt: Date.now()
+            });
+            showToast('打卡成功！继续保持节奏 🔥', 'success');
+          }
+
+          // 若记录了其他年份，确保热力图也可同步到该年份
+          saveStore();
+          closeLogDrawer();
+          renderAll();
+        });
+
+        // 当日详情弹窗关闭 & 补记
+        document.getElementById('day-modal-close').addEventListener('click', closeDayDetailModal);
+        document.getElementById('day-detail-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'day-detail-modal') closeDayDetailModal();
+        });
+        document.getElementById('day-modal-add-btn').addEventListener('click', () => {
+          const targetDate = state.activeDayModalDate;
+          closeDayDetailModal();
+          openLogDrawer({ prefillDate: targetDate });
+        });
+
+        // 统计复盘事件
+        document.querySelectorAll('.review-mode-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.reviewMode = btn.dataset.reviewMode;
+            renderReview();
+          });
+        });
+        document.getElementById('review-prev-period').addEventListener('click', () => shiftReviewPeriod(-1));
+        document.getElementById('review-next-period').addEventListener('click', () => shiftReviewPeriod(1));
+        document.getElementById('review-jump-current').addEventListener('click', () => {
+          const now = new Date();
+          state.reviewYear = now.getFullYear();
+          state.reviewMonth = now.getMonth() + 1;
+          state.reviewQuarter = Math.floor(now.getMonth() / 3) + 1;
+          renderReview();
+        });
+        document.getElementById('export-poster-btn').addEventListener('click', exportReviewPosterPNG);
+
+        // 分享图弹窗关闭
+        document.getElementById('poster-modal-close').addEventListener('click', () => {
+          document.getElementById('poster-modal').classList.remove('open');
+        });
+        document.getElementById('poster-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'poster-modal') document.getElementById('poster-modal').classList.remove('open');
+        });
+
+        // 数据管理页事件
+        document.getElementById('goal-minus-btn').addEventListener('click', () => {
+          state.data.settings.weeklyTargetDays = Math.max(1, state.data.settings.weeklyTargetDays - 1);
+          saveStore();
+          renderAll();
+          showToast(`每周目标已设为 ${state.data.settings.weeklyTargetDays} 天`, 'info');
+        });
+        document.getElementById('goal-plus-btn').addEventListener('click', () => {
+          state.data.settings.weeklyTargetDays = Math.min(7, state.data.settings.weeklyTargetDays + 1);
+          saveStore();
+          renderAll();
+          showToast(`每周目标已设为 ${state.data.settings.weeklyTargetDays} 天`, 'info');
+        });
+
+        document.getElementById('data-add-cat-btn').addEventListener('click', () => {
+          const input = document.getElementById('data-new-cat-name');
+          const created = addCustomCategory(input.value);
+          if (created) {
+            input.value = '';
+            renderAll();
+          }
+        });
+
+        document.getElementById('btn-export-json').addEventListener('click', exportJSON);
+        document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+        document.getElementById('input-import-json').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          handleImportFile(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('import-merge-btn').addEventListener('click', () => applyImport('merge'));
+        document.getElementById('import-replace-btn').addEventListener('click', () => applyImport('replace'));
+        document.getElementById('import-cancel-btn').addEventListener('click', () => {
+          state.pendingImportData = null;
+          document.getElementById('import-modal').classList.remove('open');
+        });
+
+        document.getElementById('btn-generate-demo').addEventListener('click', generateDemoData);
+        document.getElementById('btn-clear-all').addEventListener('click', () => {
+          if (state.data.logs.length === 0) {
+            showToast('当前记录已经是空的', 'info');
+            return;
+          }
+          openConfirmModal(
+            '清空所有运动记录',
+            `将永久删除本地保存的 ${state.data.logs.length} 条运动记录，建议先导出 JSON 备份。确定清空吗？`,
+            () => {
+              state.data.logs = [];
+              state.timelineFilter = 'all';
+              saveStore();
+              renderAll();
+              showToast('已清空所有运动记录', 'info');
+            }
+          );
+        });
+
+        // 通用确认弹窗事件
+        document.getElementById('confirm-cancel-btn').addEventListener('click', closeConfirmModal);
+        document.getElementById('confirm-modal').addEventListener('click', (e) => {
+          if (e.target.id === 'confirm-modal') closeConfirmModal();
+        });
+        document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+          const cb = state.confirmCallback;
+          closeConfirmModal();
+          if (typeof cb === 'function') cb();
+        });
+      }
+
+      /* =======================================================
+       * 12. 应用初始化
+       * ======================================================= */
+      function init() {
+        syncThemeCssVars();
+        setupSingleFilePWA();
+        loadStore();
+        bindEvents();
+        renderAll();
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
